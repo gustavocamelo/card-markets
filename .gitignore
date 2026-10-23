@@ -10,3 +10,4 @@ card_markets
 .idea/
 .DS_Store
 Thumbs.db
+build/
