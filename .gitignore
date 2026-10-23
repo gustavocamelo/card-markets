@@ -1,0 +1,12 @@
+# Binários e arquivos de compilação
+*.o
+*.out
+*.exe
+build/
+card_markets
+
+# Editores e sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
