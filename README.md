@@ -55,9 +55,7 @@ card-markets/
 ├── src/          # implementações (.c) e main.c (interface em texto)
 ├── tests/        # um programa de teste por módulo (make test)
 └── docs/
-    ├── fase1/    # entrega da Fase 1 (proposta e modelagem)
-    ├── fase2/    # checklist, quadro de tarefas e decisões da Fase 2
-    └── reunioes/ # registro das reuniões semanais
+    └── fase1/    # entrega da Fase 1 (proposta e modelagem)
 ```
 
 ## Módulos
