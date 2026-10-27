@@ -2,8 +2,10 @@
 *.o
 *.out
 *.exe
+!windows/CardMarkets.exe
 build/
 card_markets
+card_markets_gui
 
 # Editores e sistema
 .vscode/
