@@ -4,36 +4,51 @@ Projeto da disciplina **Estruturas de Dados (1001098)** — UFSCar, 2026/2.
 
 Jogo de negociação inspirado no Figgie: os jogadores compram e vendem contratos cujo valor final é a soma de 8 cartas viradas para baixo (valores de 1 a 10). As cartas são reveladas uma por rodada e, no fim, vence quem tiver a maior pontuação.
 
+![Tela do jogo](docs/imagens/tela-jogo.png)
+
 ## Como jogar
 
-### Opção 1: no navegador, sem instalar nada (GitHub Codespaces)
+### Versão com janela (Windows) — recomendada
 
-1. Na página do repositório, clique em **Code → Codespaces → Create codespace on main**.
-2. Espere abrir o editor no navegador e clique no **terminal**, na parte de baixo.
-3. Digite `make run` e aperte Enter.
+1. Abra a página de **[Releases](https://github.com/gustavocamelo/card-markets/releases/latest)** e baixe o arquivo **`CardMarkets.exe`**.
+2. Dê dois cliques no arquivo. Não precisa instalar nada.
+3. Se aparecer o aviso azul *"O Windows protegeu o computador"*, clique em **Mais informações → Executar assim mesmo**. O aviso aparece porque o programa não tem assinatura digital paga, o que é normal em projetos de estudante.
 
-### Opção 2: no seu computador
+**Controles:** tudo funciona com o mouse. Clique numa oferta do mercado para selecioná-la e depois em *Aceitar*. Atalhos: `C` oferta compra, `V` oferta venda, `P` passa a vez, `Enter` na tela de troca de jogador, `F11` tela cheia. Clique no preço para digitar, ou use a roda do mouse.
 
-Precisa de um compilador C (`gcc`) e do `make`.
+### Versão de terminal (qualquer sistema)
 
+Precisa de um compilador C (`gcc`) e do `make`. Dentro da pasta do projeto, `make run` compila e abre o jogo.
+
+- **Sem instalar nada:** na página do repositório, clique em **Code → Codespaces → Create codespace on main**, abra o terminal e digite `make run`.
 - **Linux:** `sudo apt install build-essential`
 - **Mac:** `xcode-select --install`
-- **Windows:** instale o [WSL](https://learn.microsoft.com/pt-br/windows/wsl/install) e use o terminal do Ubuntu, ou o [MSYS2](https://www.msys2.org/) com `pacman -S gcc make`
+- **Windows:** [MSYS2](https://www.msys2.org/) com `pacman -S gcc make`, ou o [WSL](https://learn.microsoft.com/pt-br/windows/wsl/install)
 
-Depois, dentro da pasta do projeto:
+### Compilar a versão com janela
+
+A interface gráfica usa a biblioteca [raylib](https://www.raylib.com/) **5.5**.
+
+- **Windows (MSYS2, terminal UCRT64):** `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-raylib make` e depois `make gui`
+- **Mac:** `brew install raylib` e depois `make gui`
+- **Linux:** compile a raylib 5.5 [a partir do código-fonte](https://github.com/raysan5/raylib/wiki/Working-on-GNU-Linux) e rode `make gui RAYLIB_DIR=/caminho/para/raylib/src`
+- **Gerar o `.exe` a partir do Linux:** com o MinGW e a raylib compilada para Windows, `make windows RAYLIB_WIN_DIR=/pasta/com/raylib.h/e/libraylib.a`
+
+### Todos os comandos
 
 ```
-make        # compila
-make run    # compila e abre o jogo
-make test   # roda todos os testes
-make clean  # apaga os arquivos gerados
+make          # versão de terminal
+make run      # compila e abre a versão de terminal
+make gui      # versão com janela (precisa da raylib)
+make test     # roda todos os testes
+make clean    # apaga os arquivos gerados
 ```
 
 ### Partida
 
 - 3 ou 4 jogadores se revezam no **mesmo computador**. Entre uma vez e outra aparece uma tela pedindo para passar o computador, para ninguém ver as cartas do outro.
-- Na sua vez, você vê: as cartas reveladas e as 2 que só você viu, o mercado de ofertas, seus contratos e as últimas jogadas.
-- Opções: ofertar compra, ofertar venda, aceitar uma oferta (pelo número `#`), cancelar uma oferta sua, passar ou ver as regras.
+- Na sua vez, você vê as cartas reveladas e as 2 que só você viu, o mercado de ofertas, seus contratos e as últimas jogadas.
+- A versão com janela também mostra a **soma esperada** das cartas, calculada com base nas cartas que você conhece, para ajudar a decidir o preço.
 
 ## Regras
 
@@ -52,10 +67,12 @@ make clean  # apaga os arquivos gerados
 card-markets/
 ├── Makefile
 ├── include/      # interfaces dos TADs (.h)
-├── src/          # implementações (.c) e main.c (interface em texto)
+├── src/          # implementações (.c), main.c (terminal) e gui.c (janela)
 ├── tests/        # um programa de teste por módulo (make test)
+├── assets/       # fontes (licença OFL) e ícone da versão com janela
 └── docs/
-    └── fase1/    # entrega da Fase 1 (proposta e modelagem)
+    ├── fase1/    # entrega da Fase 1 (proposta e modelagem)
+    └── imagens/  # capturas de tela
 ```
 
 ## Módulos
@@ -69,9 +86,11 @@ card-markets/
 | mercado | duas listas encadeadas ordenadas (tipo opaco) | ofertas de compra e de venda abertas |
 | partida | vetor de jogadores com índice circular (tipo opaco) | turnos, rodadas, fim de jogo e liquidação |
 | main.c | — | interface em texto e histórico das jogadas (vetor circular) |
+| gui.c | — | interface com janela (raylib): mesma Partida, outra forma de mostrar |
 
 ## Status
 
 - [x] Fase 1 — proposta e modelagem
 - [x] Fase 2 — partida completa jogável no terminal, com testes
+- [x] Versão com janela gráfica (raylib) e executável para Windows
 - [ ] Fase 3 — refinamentos e entrega final
