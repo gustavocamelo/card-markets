@@ -10,7 +10,7 @@ Jogo de negociação inspirado no Figgie: os jogadores compram e vendem contrato
 
 ### Versão com janela (Windows) — recomendada
 
-1. Abra a página de **[Releases](https://github.com/gustavocamelo/card-markets/releases/latest)** e baixe o arquivo **`CardMarkets.exe`**.
+1. Baixe o arquivo **[`windows/CardMarkets.exe`](https://github.com/gustavocamelo/card-markets/raw/main/windows/CardMarkets.exe)** (ou abra a pasta `windows` e clique no botão de download).
 2. Dê dois cliques no arquivo. Não precisa instalar nada.
 3. Se aparecer o aviso azul *"O Windows protegeu o computador"*, clique em **Mais informações → Executar assim mesmo**. O aviso aparece porque o programa não tem assinatura digital paga, o que é normal em projetos de estudante.
 
@@ -32,7 +32,7 @@ A interface gráfica usa a biblioteca [raylib](https://www.raylib.com/) **5.5**.
 - **Windows (MSYS2, terminal UCRT64):** `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-raylib make` e depois `make gui`
 - **Mac:** `brew install raylib` e depois `make gui`
 - **Linux:** compile a raylib 5.5 [a partir do código-fonte](https://github.com/raysan5/raylib/wiki/Working-on-GNU-Linux) e rode `make gui RAYLIB_DIR=/caminho/para/raylib/src`
-- **Gerar o `.exe` a partir do Linux:** com o MinGW e a raylib compilada para Windows, `make windows RAYLIB_WIN_DIR=/pasta/com/raylib.h/e/libraylib.a`
+- **Gerar o `.exe` a partir do Linux:** com o MinGW e a raylib compilada para Windows, `make windows RAYLIB_WIN_DIR=/pasta/com/raylib.h/e/libraylib.a` (depois copie `build/CardMarkets.exe` para a pasta `windows/`)
 
 ### Todos os comandos
 
@@ -70,6 +70,7 @@ card-markets/
 ├── src/          # implementações (.c), main.c (terminal) e gui.c (janela)
 ├── tests/        # um programa de teste por módulo (make test)
 ├── assets/       # fontes (licença OFL) e ícone da versão com janela
+├── windows/      # CardMarkets.exe pronto para jogar
 └── docs/
     ├── fase1/    # entrega da Fase 1 (proposta e modelagem)
     └── imagens/  # capturas de tela
