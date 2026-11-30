@@ -17,6 +17,8 @@
 #include <time.h>
 #include "raylib.h"
 #include "partida.h"
+#include "historico.h"
+#include "bot.h"
 #include "gui_fontes.h"
 
 /* ====================================================================== */
@@ -26,10 +28,11 @@
 #define LARGURA 1280
 #define ALTURA   720
 
-#define TAM_HISTORICO   7
+#define LINHAS_HISTORICO 7   /* jogadas mostradas no painel */
 #define TAM_LINHA      128
 #define MAX_OFERTAS_TELA 40
 #define PRECO_PADRAO    44
+#define VISAO_PUBLICA   99    /* "jogador" que só vê as cartas reveladas */
 
 /* Paleta (tema escuro, mesa de feltro) */
 #define COR_FUNDO      (Color){ 12,  20,  18, 255}
@@ -287,17 +290,12 @@ static void carta(Rectangle r, EstadoCarta estado, int valor, float giro) {
 /* Estado da interface                                                     */
 /* ====================================================================== */
 
-typedef enum { TELA_INICIO, TELA_TROCA, TELA_JOGO, TELA_FIM } Tela;
-
-typedef struct {
-    char linhas[TAM_HISTORICO][TAM_LINHA];
-    int inicio, total;
-} Historico;
+typedef enum { TELA_INICIO, TELA_TROCA, TELA_JOGO, TELA_COMPUTADOR, TELA_FIM } Tela;
 
 static Partida *partida = NULL;
 static Tela tela = TELA_INICIO;
 static bool mostrando_regras = false;
-static Historico historico;
+static Historico historico;                  /* TAD Historico (fila circular) */
 static int preco = PRECO_PADRAO;
 static bool editando_preco = false;
 static char preco_digitado[4] = "";
@@ -310,14 +308,13 @@ static char noticia_rodada[TAM_LINHA] = "";  /* mostrada na tela de troca */
 static double revelou_em[MESA_TAM];          /* hora em que cada carta virou */
 static bool sair = false;                    /* botão "Sair do jogo" */
 
-static void historico_adiciona(const char *s) {
-    Historico *h = &historico;
-    int pos = (h->inicio + h->total) % TAM_HISTORICO;
-    strncpy(h->linhas[pos], s, TAM_LINHA - 1);
-    h->linhas[pos][TAM_LINHA - 1] = '\0';
-    if (h->total < TAM_HISTORICO) h->total++;
-    else h->inicio = (h->inicio + 1) % TAM_HISTORICO;
-}
+/* jogadores controlados pelo computador */
+static int num_escolhido = 3;                /* escolhido na tela inicial */
+static bool computador[MAX_JOGADORES] = {false, true, true, true};
+static int ultimo_humano = -1;               /* último humano que viu a tela */
+static double computador_desde = 0;          /* quando começou a vez do computador */
+static bool computador_rapido = false;       /* botão "Acelerar" */
+static bool somente_leitura = false;         /* mercado sem cliques (vez do computador) */
 
 static void mostra_aviso(const char *s, Color cor) {
     strncpy(aviso, s, TAM_LINHA - 1);
@@ -341,17 +338,55 @@ static const char *mensagem_erro(ResultadoAcao r) {
     return "Erro desconhecido.";
 }
 
+static int conta_humanos(void) {
+    int j, n = 0;
+    for (j = 0; j < partida_num_jogadores(partida); j++) {
+        if (!computador[j]) n++;
+    }
+    return n;
+}
+
+/* Decide a próxima tela depois de cada jogada:
+ *   - partida acabou           -> placar final
+ *   - vez de um computador     -> tela do computador (só informação pública)
+ *   - vez de outro humano      -> tela de troca, para esconder as cartas
+ *   - o mesmo humano de antes  -> direto para o jogo (não há de quem esconder) */
+static void segue_para_proxima_vez(void) {
+    int vez;
+    if (partida_encerrada(partida)) {
+        tela = TELA_FIM;
+        return;
+    }
+    vez = partida_vez(partida);
+    if (computador[vez]) {
+        tela = TELA_COMPUTADOR;
+        computador_desde = GetTime();
+        return;
+    }
+    if (ultimo_humano == -1 || (vez != ultimo_humano && conta_humanos() > 1)) {
+        tela = TELA_TROCA;
+        return;
+    }
+    ultimo_humano = vez;
+    tela = TELA_JOGO;
+    if (noticia_rodada[0] != '\0') {
+        mostra_aviso(noticia_rodada, COR_OURO);
+        noticia_rodada[0] = '\0';
+    }
+}
+
 static void nova_partida(int num_jogadores) {
     int i;
     if (partida != NULL) partida_libera(partida);
     partida = partida_cria(num_jogadores, (unsigned int) time(NULL));
-    memset(&historico, 0, sizeof(historico));
+    historico_inicia(&historico);
     for (i = 0; i < MESA_TAM; i++) revelou_em[i] = -10;
     preco = PRECO_PADRAO;
     oferta_selecionada = -1;
     noticia_rodada[0] = '\0';
     aviso[0] = '\0';
-    tela = TELA_TROCA;
+    ultimo_humano = -1;
+    segue_para_proxima_vez();
 }
 
 /* Depois de qualquer ação válida: registra, detecta fim de rodada e passa a vez. */
@@ -359,13 +394,12 @@ static void depois_da_acao(const char *evento, int reveladas_antes) {
     const Mesa *m = partida_mesa(partida);
     int agora = mesa_num_reveladas(m);
 
-    historico_adiciona(evento);
-    noticia_rodada[0] = '\0';
+    historico_adiciona(&historico, evento);
     if (agora > reveladas_antes) {
         char s[TAM_LINHA];
         sprintf(s, "Fim da rodada %d: carta revelada = %d. Ofertas abertas canceladas.",
                 agora, m->pos[agora - 1].valor);
-        historico_adiciona(s);
+        historico_adiciona(&historico, s);
         sprintf(noticia_rodada, "Rodada %d encerrada • carta revelada: %d", agora,
                 m->pos[agora - 1].valor);
         revelou_em[agora - 1] = GetTime();
@@ -374,55 +408,7 @@ static void depois_da_acao(const char *evento, int reveladas_antes) {
     editando_preco = false;
     preco = PRECO_PADRAO;   /* o próximo jogador não vê o preço que este digitou */
     rolagem[0] = rolagem[1] = 0;
-    tela = partida_encerrada(partida) ? TELA_FIM : TELA_TROCA;
-}
-
-/* ====================================================================== */
-/* Estimativa da soma (ajuda visual; não faz parte das regras)              */
-/* ====================================================================== */
-
-typedef struct {
-    int conhecidas, soma_conhecida;
-    float media;      /* soma esperada considerando as cartas restantes do baralho */
-    int minimo, maximo;
-} Estimativa;
-
-static Estimativa estima(int jogador) {
-    const Mesa *m = partida_mesa(partida);
-    int restantes[CARTA_MAX + 1];
-    int i, v, falta, total_baralho = 0, soma_baralho = 0;
-    Estimativa e = {0, 0, 0, 0, 0};
-
-    for (v = CARTA_MIN; v <= CARTA_MAX; v++) restantes[v] = COPIAS_POR_VALOR;
-    for (i = 0; i < MESA_TAM; i++) {
-        if (mesa_visivel_para(m, i, jogador)) {
-            e.conhecidas++;
-            e.soma_conhecida += m->pos[i].valor;
-            restantes[m->pos[i].valor]--;
-        }
-    }
-    for (v = CARTA_MIN; v <= CARTA_MAX; v++) {
-        total_baralho += restantes[v];
-        soma_baralho += restantes[v] * v;
-    }
-    falta = MESA_TAM - e.conhecidas;
-    e.media = e.soma_conhecida + falta * (float) soma_baralho / total_baralho;
-
-    /* mínimo: as menores cartas que ainda podem existir; máximo: as maiores */
-    e.minimo = e.maximo = e.soma_conhecida;
-    {
-        int n = falta, cop[CARTA_MAX + 1];
-        memcpy(cop, restantes, sizeof(cop));
-        for (v = CARTA_MIN; v <= CARTA_MAX && n > 0; v++) {
-            while (cop[v] > 0 && n > 0) { e.minimo += v; cop[v]--; n--; }
-        }
-        n = falta;
-        memcpy(cop, restantes, sizeof(cop));
-        for (v = CARTA_MAX; v >= CARTA_MIN && n > 0; v--) {
-            while (cop[v] > 0 && n > 0) { e.maximo += v; cop[v]--; n--; }
-        }
-    }
-    return e;
+    segue_para_proxima_vez();
 }
 
 /* ====================================================================== */
@@ -433,32 +419,62 @@ static void tela_inicio(void) {
     double t = GetTime();
     int i;
     const int valores[5] = {7, 3, 10, 5, 8};
-    Rectangle b3 = {LARGURA / 2 - 250, 470, 240, 60};
-    Rectangle b4 = {LARGURA / 2 + 10, 470, 240, 60};
-    Rectangle br = {LARGURA / 2 - 120, 548, 240, 46};
+    Rectangle b3 = {LARGURA / 2 - 130, 414, 120, 44};
+    Rectangle b4 = {LARGURA / 2 + 10, 414, 120, 44};
+    Rectangle bc = {LARGURA / 2 - 270, 594, 260, 54};
+    Rectangle br = {LARGURA / 2 + 10, 594, 260, 54};
+    const float larg_lugar = 190, espaco = 14;
+    float x0 = (LARGURA - (num_escolhido * larg_lugar + (num_escolhido - 1) * espaco)) / 2;
+    char s[64];
 
-    DrawCircleGradient(LARGURA / 2, 250, 520, com_alfa(COR_FELTRO, 0.55f), com_alfa(COR_FUNDO, 0));
+    DrawCircleGradient(LARGURA / 2, 230, 520, com_alfa(COR_FELTRO, 0.55f), com_alfa(COR_FUNDO, 0));
 
     for (i = 0; i < 5; i++) {
         float x = LARGURA / 2 - 2.5f * 96 + i * 96 + 8;
-        float y = 90 + sinf((float) t * 1.6f + i * 0.9f) * 8;
+        float y = 54 + sinf((float) t * 1.6f + i * 0.9f) * 8;
         Rectangle r = {x, y, 80, 112};
         carta(r, (i % 2 == 0) ? CARTA_REVELADA : CARTA_ESCONDIDA, valores[i], 1);
     }
 
-    texto_centro("CARD MARKETS", (Rectangle){0, 240, LARGURA, 90}, F_TITULO, 88, COR_TEXTO);
+    texto_centro("CARD MARKETS", (Rectangle){0, 196, LARGURA, 90}, F_TITULO, 88, COR_TEXTO);
     texto_centro("Negocie contratos que valem a soma de 8 cartas escondidas.",
-                 (Rectangle){0, 330, LARGURA, 30}, F_TEXTO, 20, COR_TEXTO_2);
+                 (Rectangle){0, 284, LARGURA, 30}, F_TEXTO, 20, COR_TEXTO_2);
     texto_centro("Compre se acha que a soma vai passar do preço. Venda se acha que vai ficar abaixo.",
-                 (Rectangle){0, 362, LARGURA, 30}, F_TEXTO, 16, COR_TEXTO_3);
+                 (Rectangle){0, 314, LARGURA, 30}, F_TEXTO, 16, COR_TEXTO_3);
 
-    texto_centro("Quantos jogadores?", (Rectangle){0, 430, LARGURA, 30}, F_FORTE, 18, COR_TEXTO_2);
-    if (botao(b3, "3 jogadores", COR_OURO, true, 22) || IsKeyPressed(KEY_THREE)) nova_partida(3);
-    if (botao(b4, "4 jogadores", COR_OURO, true, 22) || IsKeyPressed(KEY_FOUR)) nova_partida(4);
+    /* quantidade de jogadores */
+    texto_centro("Quantos jogadores?", (Rectangle){0, 378, LARGURA, 30}, F_FORTE, 18, COR_TEXTO_2);
+    if (num_escolhido == 3) botao(b3, "3", COR_OURO, true, 22);
+    else if (botao_leve(b3, "3", true, 22)) num_escolhido = 3;
+    if (num_escolhido == 4) botao(b4, "4", COR_OURO, true, 22);
+    else if (botao_leve(b4, "4", true, 22)) num_escolhido = 4;
+    if (IsKeyPressed(KEY_THREE)) num_escolhido = 3;
+    if (IsKeyPressed(KEY_FOUR)) num_escolhido = 4;
+
+    /* quem joga em cada lugar: humano ou computador */
+    texto_centro("Quem joga em cada lugar? Clique para trocar.", (Rectangle){0, 470, LARGURA, 24},
+                 F_FORTE, 16, COR_TEXTO_2);
+    for (i = 0; i < num_escolhido; i++) {
+        Rectangle r = {x0 + i * (larg_lugar + espaco), 502, larg_lugar, 60};
+        bool em_cima = sobre(r);
+        if (em_cima) mao = true;
+        if (em_cima && clicou) computador[i] = !computador[i];
+        caixa(r, 12, em_cima ? COR_PAINEL_2 : COR_PAINEL);
+        contorno(r, 12, 2, computador[i] ? COR_BORDA : COR_JOGADOR[i]);
+        DrawCircle((int) r.x + 24, (int) (r.y + 30), 8, COR_JOGADOR[i]);
+        sprintf(s, "Jogador %d", i + 1);
+        texto(s, r.x + 42, r.y + 10, F_FORTE, 17, COR_TEXTO);
+        texto(computador[i] ? "Computador" : "Humano", r.x + 42, r.y + 32, F_TEXTO, 15,
+              computador[i] ? COR_TEXTO_2 : COR_JOGADOR[i]);
+    }
+
+    if (botao(bc, "Começar partida", COR_OURO, true, 20) || IsKeyPressed(KEY_ENTER)) {
+        nova_partida(num_escolhido);
+    }
     if (botao_leve(br, "Como jogar", true, 18)) mostrando_regras = true;
 
-    texto_centro("Jogadores se revezam no mesmo computador • Projeto de Estruturas de Dados – UFSCar",
-                 (Rectangle){0, 680, LARGURA, 24}, F_TEXTO, 14, COR_TEXTO_3);
+    texto_centro("Humanos se revezam no mesmo computador • Projeto de Estruturas de Dados – UFSCar",
+                 (Rectangle){0, 684, LARGURA, 24}, F_TEXTO, 14, COR_TEXTO_3);
 }
 
 /* ====================================================================== */
@@ -491,6 +507,8 @@ static void tela_troca(void) {
     if (botao(b, "Mostrar minhas cartas", cor, true, 22) ||
         IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
         tela = TELA_JOGO;
+        ultimo_humano = vez;
+        noticia_rodada[0] = '\0';
     }
     texto_centro("ou pressione Enter", (Rectangle){0, 500, LARGURA, 24}, F_TEXTO, 14, COR_TEXTO_3);
 }
@@ -517,7 +535,7 @@ static void barra_superior(int vez) {
     }
 
     /* jogador da vez */
-    sprintf(s, "Jogador %d", vez + 1);
+    sprintf(s, computador[vez] ? "Jogador %d · computador" : "Jogador %d", vez + 1);
     {
         Vector2 m = medir(s, F_FORTE, 20);
         Rectangle r = {regras.x - 20 - m.x - 44, 14, m.x + 44, 36};
@@ -563,7 +581,12 @@ static void painel_mesa(int vez, Estimativa e) {
     }
 
     /* resumo do que o jogador sabe */
-    sprintf(s, "Você conhece %d cartas, que somam %d.", e.conhecidas, e.soma_conhecida);
+    if (vez == VISAO_PUBLICA) {
+        sprintf(s, "Cartas reveladas: %d, que somam %d. As cartas dos jogadores ficam escondidas.",
+                e.conhecidas, e.soma_conhecida);
+    } else {
+        sprintf(s, "Você conhece %d cartas, que somam %d.", e.conhecidas, e.soma_conhecida);
+    }
     texto(s, p.x + 30, p.y + 214, F_TEXTO, 16, COR_TEXTO);
     sprintf(s, "Soma esperada: %.1f", e.media);
     texto(s, p.x + 30, p.y + 236, F_FORTE, 16, COR_OURO);
@@ -717,12 +740,11 @@ static void painel_historico(void) {
     painel(p, "Últimos acontecimentos", NULL);
     texto_direita("atalhos: C compra • V venda • P passar", p.x + p.width - 18, p.y + 17,
                   F_TEXTO, 13, COR_TEXTO_3);
-    if (historico.total == 0) {
+    if (historico_total(&historico) == 0) {
         texto("A partida acabou de começar.", p.x + 20, p.y + 50, F_TEXTO, 15, COR_TEXTO_3);
     }
-    for (i = 0; i < historico.total; i++) {
-        int idx = (historico.inicio + historico.total - 1 - i) % TAM_HISTORICO;  /* mais novo em cima */
-        const char *s = historico.linhas[idx];
+    for (i = 0; i < historico_total(&historico) && i < LINHAS_HISTORICO; i++) {
+        const char *s = historico_recente(&historico, i);   /* mais nova em cima */
         Color c = (strncmp(s, "Fim da rodada", 13) == 0) ? COR_OURO
                 : (i == 0 ? COR_TEXTO : COR_TEXTO_2);
         texto(s, p.x + 20, p.y + 46 + i * 17.5f, F_TEXTO, 15, c);
@@ -760,7 +782,7 @@ static void coluna_mercado(Rectangle area, TipoOferta tipo, int vez, int coluna)
         Oferta *o = &v[i + rolagem[coluna]];
         Rectangle r = {area.x, area.y + 48 + i * alt, area.width, alt - 6};
         bool sel = (o->id == oferta_selecionada);
-        bool em_cima = sobre(r);
+        bool em_cima = !somente_leitura && sobre(r);
 
         if (em_cima) mao = true;
         if (em_cima && clicou) oferta_selecionada = sel ? -1 : o->id;
@@ -797,6 +819,10 @@ static void painel_mercado(int vez) {
     coluna_mercado((Rectangle){p.x + 226, p.y + 50, 192, p.height - 122}, OFERTA_COMPRA, vez, 1);
     DrawLine((int) p.x + 218, (int) p.y + 54, (int) p.x + 218, (int) (p.y + p.height - 76), COR_BORDA);
 
+    if (somente_leitura) {
+        botao(ba, "Vez do computador", COR_NEUTRO, false, 16);
+        return;
+    }
     existe = oferta_selecionada >= 0 &&
              mercado_busca(partida_mercado(partida), oferta_selecionada, &o);
     if (!existe) {
@@ -867,7 +893,7 @@ static void painel_contratos(int vez, Estimativa e) {
 
 static void tela_jogo(void) {
     int vez = partida_vez(partida);
-    Estimativa e = estima(vez);
+    Estimativa e = mesa_estimativa(partida_mesa(partida), vez);
 
     atualiza_preco_digitado();
     barra_superior(vez);
@@ -881,6 +907,82 @@ static void tela_jogo(void) {
 }
 
 /* ====================================================================== */
+/* Tela: vez do computador (só informação pública)                         */
+/* ====================================================================== */
+
+#define ATRASO_NORMAL  0.9   /* segundos que o computador "pensa" */
+#define ATRASO_RAPIDO  0.12
+
+static void painel_computador(int vez) {
+    Rectangle p = {24, 352, 780, 168};
+    Rectangle bv = {p.x + p.width - 20 - 220, p.y + 112, 220, 40};
+    char s[TAM_LINHA];
+    int pontos = ((int) (GetTime() * 3)) % 4, i;
+
+    painel(p, "Vez do computador", NULL);
+    DrawCircle((int) p.x + 46, (int) p.y + 82, 14, COR_JOGADOR[vez]);
+    sprintf(s, "Jogador %d está decidindo", vez + 1);
+    texto(s, p.x + 72, p.y + 66, F_TITULO, 26, COR_TEXTO);
+    for (i = 0; i < 3; i++) {
+        DrawCircle((int) (p.x + 80 + medir(s, F_TITULO, 26).x + i * 14), (int) p.y + 86, 4,
+                   i < pontos ? COR_JOGADOR[vez] : COR_BORDA);
+    }
+    texto("Ele usa só as cartas que ele mesmo pode ver, como um jogador humano.",
+          p.x + 72, p.y + 100, F_TEXTO, 14, COR_TEXTO_2);
+    texto("Enter ou espaço: jogada imediata", p.x + 72, p.y + 124, F_TEXTO, 13, COR_TEXTO_3);
+    if (botao_leve(bv, computador_rapido ? "Velocidade: rápida" : "Velocidade: normal", true, 15)) {
+        computador_rapido = !computador_rapido;
+    }
+}
+
+/* Todos os contratos da partida (são informação pública). */
+static void painel_todos_contratos(void) {
+    const ListaContratos *lc = partida_contratos(partida);
+    Rectangle p = {820, 532, 436, 172};
+    int i, n = contratos_total(lc), cabem = 6, inicio = n > cabem ? n - cabem : 0;
+    char s[TAM_LINHA];
+
+    painel(p, "Contratos da partida", NULL);
+    if (n == 0) {
+        texto("Nenhum negócio fechado ainda.", p.x + 18, p.y + 50, F_TEXTO, 15, COR_TEXTO_3);
+    }
+    for (i = inicio; i < n; i++) {
+        const Contrato *c = contratos_get(lc, i);
+        float y = p.y + 46 + (i - inicio) * 20;
+        DrawCircle((int) p.x + 24, (int) y + 9, 5, COR_JOGADOR[c->comprador]);
+        sprintf(s, "J%d comprou do J%d por %d", c->comprador + 1, c->vendedor + 1, c->preco);
+        texto(s, p.x + 36, y, F_TEXTO, 15, COR_TEXTO);
+    }
+}
+
+static void tela_computador(void) {
+    int vez = partida_vez(partida);
+    double atraso = computador_rapido ? ATRASO_RAPIDO : ATRASO_NORMAL;
+
+    somente_leitura = true;
+    barra_superior(vez);
+    painel_mesa(VISAO_PUBLICA, mesa_estimativa(partida_mesa(partida), VISAO_PUBLICA));
+    painel_mercado(vez);
+    painel_computador(vez);
+    painel_historico();
+    painel_todos_contratos();
+    somente_leitura = false;
+
+    /* com as regras abertas, o computador espera */
+    if (mostrando_regras) {
+        computador_desde = GetTime();
+        return;
+    }
+    if (GetTime() - computador_desde >= atraso ||
+        IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
+        char desc[TAM_LINHA];
+        int antes = mesa_num_reveladas(partida_mesa(partida));
+        bot_joga(partida, desc, TAM_LINHA);
+        depois_da_acao(desc, antes);
+    }
+}
+
+/* ====================================================================== */
 /* Tela: fim de jogo                                                       */
 /* ====================================================================== */
 
@@ -890,7 +992,7 @@ static void tela_fim(void) {
     int soma = mesa_soma(m);
     int num = partida_num_jogadores(partida);
     int venc[MAX_JOGADORES], nv = partida_vencedores(partida, venc);
-    int i, maior = 1;
+    int i, pos, maior = 1, ordem[MAX_JOGADORES];
     char s[TAM_LINHA];
     Rectangle pc = {24, 236, 600, 404};
     Rectangle pp = {644, 236, 612, 404};
@@ -943,18 +1045,21 @@ static void tela_fim(void) {
         int pts = partida_jogador(partida, i)->pontos;
         if (abs(pts) > maior) maior = abs(pts);
     }
-    for (i = 0; i < num; i++) {
-        int pts = partida_jogador(partida, i)->pontos;
-        float y = pp.y + 70 + i * 74;
+    partida_classificacao(partida, ordem);          /* Insertion Sort no TAD Partida */
+    for (pos = 0; pos < num; pos++) {
+        int jog = ordem[pos];
+        int pts = partida_jogador(partida, jog)->pontos;
+        int lugar = partida_posicao(partida, jog);
+        float y = pp.y + 70 + pos * 74;
         float meio = pp.x + 400, larg = 130.0f * abs(pts) / maior;
-        bool vence = false;
-        int k;
-        for (k = 0; k < nv; k++) if (venc[k] == i) vence = true;
 
-        DrawCircle((int) pp.x + 34, (int) y + 18, 10, COR_JOGADOR[i]);
-        sprintf(s, "Jogador %d", i + 1);
-        texto(s, pp.x + 54, y + 6, F_FORTE, 20, COR_TEXTO);
-        if (vence) estrela((Vector2){pp.x + 54 + medir(s, F_FORTE, 20).x + 18, y + 18}, 10, COR_OURO);
+        sprintf(s, "%dº", lugar);
+        texto(s, pp.x + 22, y + 3, F_TITULO, 26, lugar == 1 ? COR_OURO : COR_TEXTO_2);
+        DrawCircle((int) pp.x + 76, (int) y + 18, 10, COR_JOGADOR[jog]);
+        sprintf(s, "Jogador %d", jog + 1);
+        texto(s, pp.x + 96, y + 6, F_FORTE, 20, COR_TEXTO);
+        texto(computador[jog] ? "computador" : "humano", pp.x + 96, y + 30, F_TEXTO, 13, COR_TEXTO_3);
+        if (lugar == 1) estrela((Vector2){pp.x + 96 + medir(s, F_FORTE, 20).x + 18, y + 18}, 10, COR_OURO);
         DrawLine((int) meio, (int) y - 4, (int) meio, (int) y + 40, COR_BORDA);
         if (pts >= 0) {
             caixa((Rectangle){meio, y + 6, larg, 24}, 6, COR_COMPRA);
@@ -981,7 +1086,7 @@ static void tela_fim(void) {
 static void janela_regras(void) {
     static const char *linhas[] = {
         "Há 8 cartas viradas na mesa, com valores de 1 a 10. A soma delas é o valor final",
-        "de cada contrato: fica entre 8 e 80, e a média esperada é 44.",
+        "de cada contrato: fica entre 12 e 76, e a média esperada é 44.",
         "",
         "Cada jogador viu 2 dessas cartas em segredo (marcadas com SÓ VOCÊ).",
         "",
@@ -1055,6 +1160,7 @@ int main(void) {
                 case TELA_INICIO: tela_inicio(); break;
                 case TELA_TROCA:  tela_troca();  break;
                 case TELA_JOGO:   tela_jogo();   break;
+                case TELA_COMPUTADOR: tela_computador(); break;
                 case TELA_FIM:    tela_fim();    break;
             }
             clicou = c;
@@ -1066,6 +1172,7 @@ int main(void) {
                 case TELA_INICIO: tela_inicio(); break;
                 case TELA_TROCA:  tela_troca();  break;
                 case TELA_JOGO:   tela_jogo();   break;
+                case TELA_COMPUTADOR: tela_computador(); break;
                 case TELA_FIM:    tela_fim();    break;
             }
         }

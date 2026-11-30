@@ -55,4 +55,19 @@ int mesa_soma(const Mesa *m);
  * por ele em segredo), 0 caso contrário. */
 int mesa_visivel_para(const Mesa *m, int posicao, int jogador);
 
+/* O que um jogador consegue deduzir sobre a soma, usando só as cartas que
+ * ele pode ver (as reveladas e as que viu em segredo). */
+typedef struct {
+    int conhecidas;      /* quantas cartas da mesa ele conhece */
+    int soma_conhecida;  /* soma dessas cartas */
+    float media;         /* soma esperada: conhecidas + média do que sobra no baralho */
+    int minimo, maximo;  /* menor e maior soma ainda possíveis */
+} Estimativa;
+
+/* Calcula a estimativa da soma do ponto de vista de um jogador.
+ * Cada carta desconhecida pode ser qualquer carta que ainda não apareceu
+ * para ele, então o valor esperado de cada uma é a média das cartas que
+ * restam no baralho (descontadas as que ele já conhece). O(n). */
+Estimativa mesa_estimativa(const Mesa *m, int jogador);
+
 #endif

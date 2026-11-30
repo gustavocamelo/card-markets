@@ -75,6 +75,16 @@ const ListaContratos *partida_contratos(const Partida *p);
  * Saída: quantos vencedores. */
 int partida_vencedores(const Partida *p, int ids[MAX_JOGADORES]);
 
+/* Classificação final: preenche ordem com os IDs dos jogadores, do maior
+ * para o menor número de pontos. Usa INSERTION SORT, que é estável: em caso
+ * de empate, o jogador de ID menor continua na frente. O(n^2), com n <= 4.
+ * Saída: quantos jogadores foram ordenados. */
+int partida_classificacao(const Partida *p, int ordem[MAX_JOGADORES]);
+
+/* Posição do jogador na classificação (1 = primeiro lugar). Jogadores
+ * empatados ficam na mesma posição: 1 + quantos têm mais pontos que ele. */
+int partida_posicao(const Partida *p, int id);
+
 /* Texto curto para mostrar ao jogador quando uma ação é recusada. */
 const char *partida_mensagem(ResultadoAcao r);
 

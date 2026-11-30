@@ -12,10 +12,10 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -g -Iinclude
 
 # Módulos do jogo (sem interface, para os testes e as duas interfaces reaproveitarem)
 MODULOS = src/baralho.c src/mesa.c src/contrato.c src/jogador.c \
-          src/mercado.c src/partida.c
+          src/mercado.c src/partida.c src/historico.c src/bot.c
 
 TESTES  = teste_baralho teste_mesa teste_contrato teste_jogador \
-          teste_mercado teste_partida
+          teste_mercado teste_partida teste_historico teste_bot
 
 # ---------- interface gráfica (raylib) ----------
 # Se a raylib não estiver instalada no sistema, aponte para a pasta que tem

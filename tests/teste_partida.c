@@ -211,6 +211,24 @@ static void testa_partida_completa(void) {
     }
     assert(total == 0);
 
+    /* Classificação (Insertion Sort): todos aparecem uma vez, em ordem
+     * decrescente de pontos, e a posição bate com a ordem */
+    {
+        int ordem[MAX_JOGADORES], visto[MAX_JOGADORES] = {0}, k;
+        assert(partida_classificacao(p, ordem) == 4);
+        for (k = 0; k < 4; k++) {
+            assert(ordem[k] >= 0 && ordem[k] < 4 && !visto[ordem[k]]);
+            visto[ordem[k]] = 1;
+            if (k > 0) {
+                assert(partida_jogador(p, ordem[k - 1])->pontos >=
+                       partida_jogador(p, ordem[k])->pontos);
+            }
+        }
+        assert(partida_posicao(p, ordem[0]) == 1);
+        /* J2 comprou a 40 e J1 a 46: J2 sempre fica à frente de J1 */
+        assert(partida_posicao(p, 2) < partida_posicao(p, 1));
+    }
+
     /* Vencedor: o comprador a 40 sempre ganha mais que o comprador a 46 */
     n = partida_vencedores(p, ids);
     assert(n >= 1);
@@ -226,6 +244,14 @@ static void testa_empate_sem_negocios(void) {
     }
     /* Sem contratos, todos ficam com 0 e empatam */
     assert(partida_vencedores(p, ids) == 3);
+    /* Empate: a ordenação é estável, então a ordem dos IDs se mantém,
+     * e todos ficam em 1º lugar */
+    {
+        int ordem[MAX_JOGADORES];
+        partida_classificacao(p, ordem);
+        assert(ordem[0] == 0 && ordem[1] == 1 && ordem[2] == 2);
+        assert(partida_posicao(p, 0) == 1 && partida_posicao(p, 2) == 1);
+    }
     partida_libera(p);
 }
 

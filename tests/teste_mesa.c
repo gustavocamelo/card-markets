@@ -75,6 +75,37 @@ int main(void) {
     /* Depois de revelada, a carta é visível para todos */
     assert(mesa_visivel_para(&m, jogador0, 1) == 1);
 
+    /* 3. Estimativa da soma */
+    {
+        Baralho b2;
+        Mesa m2;
+        Estimativa e;
+        baralho_cria(&b2);
+        baralho_embaralha(&b2);
+        mesa_cria(&m2, &b2);
+        mesa_distribui_vistas(&m2, 4);
+
+        /* jogador 0 conhece 2 cartas: a soma real está entre o mínimo e o máximo */
+        e = mesa_estimativa(&m2, 0);
+        assert(e.conhecidas == 2);
+        assert(e.minimo <= mesa_soma(&m2) && mesa_soma(&m2) <= e.maximo);
+        assert(e.minimo <= e.media && e.media <= e.maximo);
+
+        /* sem conhecer nada (99 não é jogador): média = 8 x 5,5 = 44.
+         * Como só há 4 cartas de cada valor, o mínimo é 1+1+1+1+2+2+2+2 = 12
+         * e o máximo é 10+10+10+10+9+9+9+9 = 76 */
+        e = mesa_estimativa(&m2, 99);
+        assert(e.conhecidas == 0 && e.minimo == 12 && e.maximo == 76);
+        assert(e.media > 43.99f && e.media < 44.01f);
+
+        /* com tudo revelado, a estimativa é exata */
+        while (!mesa_todas_reveladas(&m2)) mesa_revela_proxima(&m2);
+        e = mesa_estimativa(&m2, 1);
+        assert(e.conhecidas == MESA_TAM);
+        assert(e.minimo == mesa_soma(&m2) && e.maximo == mesa_soma(&m2));
+        assert((int) (e.media + 0.5f) == mesa_soma(&m2));
+    }
+
     printf("teste_mesa: OK\n");
     return 0;
 }

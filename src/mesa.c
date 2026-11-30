@@ -69,3 +69,44 @@ int mesa_visivel_para(const Mesa *m, int posicao, int jogador) {
     const PosicaoMesa *p = &m->pos[posicao];
     return p->revelada || p->visto_por == jogador;
 }
+
+Estimativa mesa_estimativa(const Mesa *m, int jogador) {
+    int restantes[CARTA_MAX + 1];   /* quantas cartas de cada valor ele ainda não viu */
+    int i, v, n, falta, total_baralho = 0, soma_baralho = 0;
+    Estimativa e = {0, 0, 0.0f, 0, 0};
+
+    for (v = CARTA_MIN; v <= CARTA_MAX; v++) {
+        restantes[v] = COPIAS_POR_VALOR;
+    }
+    for (i = 0; i < MESA_TAM; i++) {
+        if (mesa_visivel_para(m, i, jogador)) {
+            e.conhecidas++;
+            e.soma_conhecida += m->pos[i].valor;
+            restantes[m->pos[i].valor]--;
+        }
+    }
+    for (v = CARTA_MIN; v <= CARTA_MAX; v++) {
+        total_baralho += restantes[v];
+        soma_baralho += restantes[v] * v;
+    }
+    falta = MESA_TAM - e.conhecidas;
+    e.media = e.soma_conhecida + falta * (float) soma_baralho / total_baralho;
+
+    /* mínimo: as "falta" menores cartas que ainda podem existir */
+    e.minimo = e.soma_conhecida;
+    n = falta;
+    for (v = CARTA_MIN; v <= CARTA_MAX && n > 0; v++) {
+        int usa = restantes[v] < n ? restantes[v] : n;
+        e.minimo += usa * v;
+        n -= usa;
+    }
+    /* máximo: as "falta" maiores */
+    e.maximo = e.soma_conhecida;
+    n = falta;
+    for (v = CARTA_MAX; v >= CARTA_MIN && n > 0; v--) {
+        int usa = restantes[v] < n ? restantes[v] : n;
+        e.maximo += usa * v;
+        n -= usa;
+    }
+    return e;
+}

@@ -265,6 +265,40 @@ int partida_vencedores(const Partida *p, int ids[MAX_JOGADORES]) {
     return n;
 }
 
+int partida_classificacao(const Partida *p, int ordem[MAX_JOGADORES]) {
+    int i, j, atual;
+
+    /* começa na ordem dos IDs: 0, 1, 2, 3 */
+    for (i = 0; i < p->num_jogadores; i++) {
+        ordem[i] = i;
+    }
+
+    /* Insertion Sort, como na aula: pega o jogador da posição i e o empurra
+     * para a esquerda enquanto o vizinho tiver MENOS pontos que ele.
+     * O "<" estrito é o que torna a ordenação estável: com pontos iguais,
+     * ninguém passa na frente de quem já estava antes. */
+    for (i = 1; i < p->num_jogadores; i++) {
+        atual = ordem[i];
+        j = i - 1;
+        while (j >= 0 && p->jogadores[ordem[j]].pontos < p->jogadores[atual].pontos) {
+            ordem[j + 1] = ordem[j];   /* desloca o de menos pontos para a direita */
+            j--;
+        }
+        ordem[j + 1] = atual;          /* encaixa na posição certa */
+    }
+    return p->num_jogadores;
+}
+
+int partida_posicao(const Partida *p, int id) {
+    int j, posicao = 1;
+    for (j = 0; j < p->num_jogadores; j++) {
+        if (p->jogadores[j].pontos > p->jogadores[id].pontos) {
+            posicao++;
+        }
+    }
+    return posicao;
+}
+
 const char *partida_mensagem(ResultadoAcao r) {
     switch (r) {
         case ACAO_OK:                 return "Feito.";

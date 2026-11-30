@@ -12,38 +12,24 @@
 #include <string.h>
 #include <time.h>
 #include "partida.h"
+#include "historico.h"
+#include "bot.h"
 
 #define TAM_LINHA 128
 #define MAX_OFERTAS_TELA 32
-#define TAM_HISTORICO 6   /* quantas jogadas recentes aparecem na tela */
+#define LINHAS_HISTORICO 6   /* quantas jogadas recentes aparecem na tela */
 
-/* Historico das ultimas jogadas: um vetor circular (como uma fila circular).
- * Quando enche, a jogada nova ocupa o lugar da mais antiga. */
-typedef struct {
-    char linhas[TAM_HISTORICO][TAM_LINHA];
-    int inicio;   /* posicao da linha mais antiga */
-    int total;    /* quantas linhas estao guardadas */
-} Historico;
-
-static void historico_adiciona(Historico *h, const char *texto) {
-    int pos = (h->inicio + h->total) % TAM_HISTORICO;
-    strncpy(h->linhas[pos], texto, TAM_LINHA - 1);
-    h->linhas[pos][TAM_LINHA - 1] = '\0';
-    if (h->total < TAM_HISTORICO) {
-        h->total++;
-    } else {
-        h->inicio = (h->inicio + 1) % TAM_HISTORICO;   /* descarta a mais antiga */
-    }
-}
-
+/* Mostra as ultimas jogadas, da mais antiga para a mais recente.
+ * O historico em si e o TAD Historico (fila circular), em historico.h. */
 static void historico_mostra(const Historico *h) {
-    int i;
+    int i, total = historico_total(h);
+    int primeira = total > LINHAS_HISTORICO ? total - LINHAS_HISTORICO : 0;
     printf("ULTIMOS ACONTECIMENTOS\n");
-    if (h->total == 0) {
+    if (total == 0) {
         printf("    (a partida acabou de comecar)\n");
     }
-    for (i = 0; i < h->total; i++) {
-        printf("    %s\n", h->linhas[(h->inicio + i) % TAM_HISTORICO]);
+    for (i = primeira; i < total; i++) {
+        printf("    %s\n", historico_linha(h, i));
     }
     printf("\n");
 }
@@ -163,7 +149,7 @@ static void mostra_regras(void) {
     limpa_tela();
     printf("REGRAS DO CARD MARKETS\n\n");
     printf("- Ha 8 cartas viradas na mesa, de 1 a 10. A soma delas e o valor final\n");
-    printf("  de cada contrato (entre 8 e 80; a media esperada e 44).\n");
+    printf("  de cada contrato (entre 12 e 76; a media esperada e 44).\n");
     printf("- Cada jogador viu 2 dessas cartas em segredo.\n");
     printf("- COMPRAR a um preco = apostar que a soma vai dar MAIS que o preco.\n");
     printf("  VENDER a um preco  = apostar que a soma vai dar MENOS que o preco.\n");
@@ -192,7 +178,7 @@ static void tela_final(const Partida *p) {
     const Mesa *m = partida_mesa(p);
     const ListaContratos *lc = partida_contratos(p);
     int soma = mesa_soma(m);
-    int vencedores[MAX_JOGADORES];
+    int vencedores[MAX_JOGADORES], ordem[MAX_JOGADORES];
     int i, j, n;
 
     limpa_tela();
@@ -214,9 +200,12 @@ static void tela_final(const Partida *p) {
                contrato_resultado(c, c->vendedor, soma));
     }
 
-    printf("\nPLACAR\n");
-    for (j = 0; j < partida_num_jogadores(p); j++) {
-        printf("    Jogador %d: %+d pontos\n", nome(j), partida_jogador(p, j)->pontos);
+    printf("\nPLACAR (classificacao)\n");
+    partida_classificacao(p, ordem);
+    for (i = 0; i < partida_num_jogadores(p); i++) {
+        j = ordem[i];
+        printf("    %do lugar - Jogador %d: %+d pontos\n", partida_posicao(p, j), nome(j),
+               partida_jogador(p, j)->pontos);
     }
 
     n = partida_vencedores(p, vencedores);
@@ -293,16 +282,29 @@ static ResultadoAcao executa_opcao(Partida *p, int opcao, char *evento, char *er
     return ERRO_OFERTA_INEXISTENTE;
 }
 
+/* Guarda no historico o que aconteceu e, se a rodada acabou, a carta revelada. */
+static void registra(Historico *h, const Partida *p, const char *evento, int reveladas_antes) {
+    const Mesa *m = partida_mesa(p);
+    historico_adiciona(h, evento);
+    if (mesa_num_reveladas(m) > reveladas_antes) {
+        char linha[TAM_LINHA];
+        sprintf(linha, "FIM DA RODADA %d: carta revelada = %d; ofertas abertas canceladas.",
+                reveladas_antes + 1, m->pos[mesa_num_reveladas(m) - 1].valor);
+        historico_adiciona(h, linha);
+    }
+}
+
 /* ---------- programa principal ---------- */
 
 int main(void) {
     Partida *p;
-    int num, opcao, vez, vez_anterior = -1, reveladas;
-    Historico historico = {{{0}}, 0, 0};
+    int num, humanos, opcao, vez, ultimo_humano = -1, reveladas;
+    Historico historico;
     char mensagem[TAM_LINHA] = "";  /* erro para o jogador da vez */
     char evento[TAM_LINHA], erro[TAM_LINHA];
     ResultadoAcao r;
 
+    historico_inicia(&historico);
     limpa_tela();
     printf("=========================\n");
     printf("      CARD MARKETS\n");
@@ -311,6 +313,11 @@ int main(void) {
     while (!le_inteiro("Quantos jogadores (3 ou 4)? ", &num) ||
            num < MIN_JOGADORES || num > MAX_JOGADORES) {
         printf("Digite 3 ou 4.\n");
+    }
+    printf("\nOs outros lugares sao ocupados por jogadores do computador.\n");
+    while (!le_inteiro("Quantos jogadores HUMANOS? ", &humanos) ||
+           humanos < 0 || humanos > num) {
+        printf("Digite um numero de 0 a %d.\n", num);
     }
 
     p = partida_cria(num, (unsigned int) time(NULL));
@@ -321,10 +328,21 @@ int main(void) {
 
     while (!partida_encerrada(p)) {
         vez = partida_vez(p);
-        if (vez != vez_anterior) {
-            tela_de_troca(vez);
-            vez_anterior = vez;
+        reveladas = mesa_num_reveladas(partida_mesa(p));
+
+        /* Humanos ocupam os primeiros lugares; os demais sao o computador. */
+        if (vez >= humanos) {
+            bot_joga(p, evento, TAM_LINHA);
+            registra(&historico, p, evento, reveladas);
+            continue;
         }
+
+        /* Tela de troca so quando outro humano vai jogar (com um humano so,
+         * nao ha de quem esconder as cartas). */
+        if (humanos > 1 && vez != ultimo_humano) {
+            tela_de_troca(vez);
+        }
+        ultimo_humano = vez;
 
         limpa_tela();
         printf("=== VEZ DO JOGADOR %d ===\n\n", nome(vez));
@@ -354,7 +372,6 @@ int main(void) {
             continue;
         }
 
-        reveladas = mesa_num_reveladas(partida_mesa(p));
         r = executa_opcao(p, opcao, evento, erro);
         if (r != ACAO_OK) {
             strcpy(mensagem, erro[0] != '\0' ? erro : partida_mensagem(r));
@@ -362,14 +379,7 @@ int main(void) {
         }
 
         /* Guarda o que aconteceu para os outros jogadores verem. */
-        historico_adiciona(&historico, evento);
-        if (mesa_num_reveladas(partida_mesa(p)) > reveladas) {
-            char linha[TAM_LINHA];
-            const Mesa *m = partida_mesa(p);
-            sprintf(linha, "FIM DA RODADA %d: carta revelada = %d; ofertas abertas canceladas.",
-                    reveladas + 1, m->pos[mesa_num_reveladas(m) - 1].valor);
-            historico_adiciona(&historico, linha);
-        }
+        registra(&historico, p, evento, reveladas);
     }
 
     tela_final(p);

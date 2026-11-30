@@ -46,7 +46,9 @@ make clean    # apaga os arquivos gerados
 
 ### Partida
 
-- 3 ou 4 jogadores se revezam no **mesmo computador**. Entre uma vez e outra aparece uma tela pedindo para passar o computador, para ninguém ver as cartas do outro.
+- 3 ou 4 jogadores. Cada lugar pode ser ocupado por um **humano** ou pelo **computador**: dá para jogar sozinho contra o computador, com amigos, ou só assistir o computador jogar.
+- Os humanos se revezam no **mesmo computador**. Entre a vez de um humano e a de outro aparece uma tela pedindo para passar o computador, para ninguém ver as cartas do outro.
+- O computador joga com a mesma informação de um humano: só vê as cartas reveladas e as 2 que ele viu em segredo.
 - Na sua vez, você vê as cartas reveladas e as 2 que só você viu, o mercado de ofertas, seus contratos e as últimas jogadas.
 - A versão com janela também mostra a **soma esperada** das cartas, calculada com base nas cartas que você conhece, para ajudar a decidir o preço.
 
@@ -81,12 +83,14 @@ card-markets/
 | Módulo | Estrutura de dados | Responsabilidade |
 |---|---|---|
 | baralho | pilha em vetor[40] | criar, embaralhar (Fisher-Yates) e sortear do topo |
-| mesa | vetor de PosicaoMesa[8] | cartas escondidas, quem viu cada uma, revelar e somar |
+| mesa | vetor de PosicaoMesa[8] | cartas escondidas, quem viu cada uma, revelar, somar e estimar a soma |
 | contrato | vetor de Contrato[10], ID = índice | negócios fechados e cálculo do resultado |
 | jogador | struct por jogador | pontuação, IDs dos contratos e limites de ações e contratos |
 | mercado | duas listas encadeadas ordenadas (tipo opaco) | ofertas de compra e de venda abertas |
-| partida | vetor de jogadores com índice circular (tipo opaco) | turnos, rodadas, fim de jogo e liquidação |
-| main.c | — | interface em texto e histórico das jogadas (vetor circular) |
+| partida | vetor de jogadores com índice circular (tipo opaco) | turnos, rodadas, fim de jogo, liquidação e classificação (Insertion Sort) |
+| historico | fila circular em vetor[8] | últimas jogadas, mostradas nas duas interfaces |
+| bot | — | jogadores controlados pelo computador |
+| main.c | — | interface em texto |
 | gui.c | — | interface com janela (raylib): mesma Partida, outra forma de mostrar |
 
 ## Status
@@ -94,4 +98,5 @@ card-markets/
 - [x] Fase 1 — proposta e modelagem
 - [x] Fase 2 — partida completa jogável no terminal, com testes
 - [x] Versão com janela gráfica (raylib) e executável para Windows
+- [x] Jogadores controlados pelo computador, TAD Histórico e placar ordenado
 - [ ] Fase 3 — refinamentos e entrega final
