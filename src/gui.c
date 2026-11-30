@@ -32,7 +32,6 @@
 #define TAM_LINHA      128
 #define MAX_OFERTAS_TELA 40
 #define PRECO_PADRAO    44
-#define VISAO_PUBLICA   99    /* "jogador" que só vê as cartas reveladas */
 
 /* Paleta (tema escuro, mesa de feltro) */
 #define COR_FUNDO      (Color){ 12,  20,  18, 255}
@@ -311,6 +310,7 @@ static bool sair = false;                    /* botão "Sair do jogo" */
 /* jogadores controlados pelo computador */
 static int num_escolhido = 3;                /* escolhido na tela inicial */
 static bool computador[MAX_JOGADORES] = {false, true, true, true};
+static NivelBot nivel[MAX_JOGADORES] = {NIVEL_MEDIO, NIVEL_MEDIO, NIVEL_MEDIO, NIVEL_MEDIO};
 static int ultimo_humano = -1;               /* último humano que viu a tela */
 static double computador_desde = 0;          /* quando começou a vez do computador */
 static bool computador_rapido = false;       /* botão "Acelerar" */
@@ -423,7 +423,7 @@ static void tela_inicio(void) {
     Rectangle b4 = {LARGURA / 2 + 10, 414, 120, 44};
     Rectangle bc = {LARGURA / 2 - 270, 594, 260, 54};
     Rectangle br = {LARGURA / 2 + 10, 594, 260, 54};
-    const float larg_lugar = 190, espaco = 14;
+    const float larg_lugar = 210, espaco = 12;
     float x0 = (LARGURA - (num_escolhido * larg_lugar + (num_escolhido - 1) * espaco)) / 2;
     char s[64];
 
@@ -452,20 +452,32 @@ static void tela_inicio(void) {
     if (IsKeyPressed(KEY_FOUR)) num_escolhido = 4;
 
     /* quem joga em cada lugar: humano ou computador */
-    texto_centro("Quem joga em cada lugar? Clique para trocar.", (Rectangle){0, 470, LARGURA, 24},
+    texto_centro("Quem joga em cada lugar? Clique para trocar: humano, fácil, médio, difícil.",
+                 (Rectangle){0, 470, LARGURA, 24},
                  F_FORTE, 16, COR_TEXTO_2);
     for (i = 0; i < num_escolhido; i++) {
         Rectangle r = {x0 + i * (larg_lugar + espaco), 502, larg_lugar, 60};
         bool em_cima = sobre(r);
         if (em_cima) mao = true;
-        if (em_cima && clicou) computador[i] = !computador[i];
+        if (em_cima && clicou) {
+            /* humano -> fácil -> médio -> difícil -> humano */
+            if (!computador[i]) {
+                computador[i] = true;
+                nivel[i] = NIVEL_FACIL;
+            } else if (nivel[i] < NIVEL_DIFICIL) {
+                nivel[i] = (NivelBot) (nivel[i] + 1);
+            } else {
+                computador[i] = false;
+            }
+        }
         caixa(r, 12, em_cima ? COR_PAINEL_2 : COR_PAINEL);
         contorno(r, 12, 2, computador[i] ? COR_BORDA : COR_JOGADOR[i]);
         DrawCircle((int) r.x + 24, (int) (r.y + 30), 8, COR_JOGADOR[i]);
         sprintf(s, "Jogador %d", i + 1);
         texto(s, r.x + 42, r.y + 10, F_FORTE, 17, COR_TEXTO);
-        texto(computador[i] ? "Computador" : "Humano", r.x + 42, r.y + 32, F_TEXTO, 15,
-              computador[i] ? COR_TEXTO_2 : COR_JOGADOR[i]);
+        if (computador[i]) sprintf(s, "Computador · %s", bot_nome_nivel(nivel[i]));
+        else strcpy(s, "Humano");
+        texto(s, r.x + 42, r.y + 32, F_TEXTO, 15, computador[i] ? COR_TEXTO_2 : COR_JOGADOR[i]);
     }
 
     if (botao(bc, "Começar partida", COR_OURO, true, 20) || IsKeyPressed(KEY_ENTER)) {
@@ -535,7 +547,8 @@ static void barra_superior(int vez) {
     }
 
     /* jogador da vez */
-    sprintf(s, computador[vez] ? "Jogador %d · computador" : "Jogador %d", vez + 1);
+    if (computador[vez]) sprintf(s, "Jogador %d · computador %s", vez + 1, bot_nome_nivel(nivel[vez]));
+    else sprintf(s, "Jogador %d", vez + 1);
     {
         Vector2 m = medir(s, F_FORTE, 20);
         Rectangle r = {regras.x - 20 - m.x - 44, 14, m.x + 44, 36};
@@ -927,8 +940,14 @@ static void painel_computador(int vez) {
         DrawCircle((int) (p.x + 80 + medir(s, F_TITULO, 26).x + i * 14), (int) p.y + 86, 4,
                    i < pontos ? COR_JOGADOR[vez] : COR_BORDA);
     }
-    texto("Ele usa só as cartas que ele mesmo pode ver, como um jogador humano.",
-          p.x + 72, p.y + 100, F_TEXTO, 14, COR_TEXTO_2);
+    {
+        static const char *descricao[NUM_NIVEIS] = {
+            "Nível fácil: estima a soma com erros e às vezes se distrai.",
+            "Nível médio: decide pelas cartas que ele mesmo pode ver.",
+            "Nível difícil: também tira pistas das ofertas dos outros jogadores.",
+        };
+        texto(descricao[nivel[vez]], p.x + 72, p.y + 100, F_TEXTO, 14, COR_TEXTO_2);
+    }
     texto("Enter ou espaço: jogada imediata", p.x + 72, p.y + 124, F_TEXTO, 13, COR_TEXTO_3);
     if (botao_leve(bv, computador_rapido ? "Velocidade: rápida" : "Velocidade: normal", true, 15)) {
         computador_rapido = !computador_rapido;
@@ -977,7 +996,7 @@ static void tela_computador(void) {
         IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
         char desc[TAM_LINHA];
         int antes = mesa_num_reveladas(partida_mesa(partida));
-        bot_joga(partida, desc, TAM_LINHA);
+        bot_joga(partida, nivel[vez], desc, TAM_LINHA);
         depois_da_acao(desc, antes);
     }
 }
@@ -1058,8 +1077,10 @@ static void tela_fim(void) {
         DrawCircle((int) pp.x + 76, (int) y + 18, 10, COR_JOGADOR[jog]);
         sprintf(s, "Jogador %d", jog + 1);
         texto(s, pp.x + 96, y + 6, F_FORTE, 20, COR_TEXTO);
-        texto(computador[jog] ? "computador" : "humano", pp.x + 96, y + 30, F_TEXTO, 13, COR_TEXTO_3);
         if (lugar == 1) estrela((Vector2){pp.x + 96 + medir(s, F_FORTE, 20).x + 18, y + 18}, 10, COR_OURO);
+        if (computador[jog]) sprintf(s, "computador %s", bot_nome_nivel(nivel[jog]));
+        else strcpy(s, "humano");
+        texto(s, pp.x + 96, y + 30, F_TEXTO, 13, COR_TEXTO_3);
         DrawLine((int) meio, (int) y - 4, (int) meio, (int) y + 40, COR_BORDA);
         if (pts >= 0) {
             caixa((Rectangle){meio, y + 6, larg, 24}, 6, COR_COMPRA);

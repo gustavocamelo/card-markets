@@ -298,7 +298,7 @@ static void registra(Historico *h, const Partida *p, const char *evento, int rev
 
 int main(void) {
     Partida *p;
-    int num, humanos, opcao, vez, ultimo_humano = -1, reveladas;
+    int num, humanos, opcao, vez, ultimo_humano = -1, reveladas, n_nivel = 2;
     Historico historico;
     char mensagem[TAM_LINHA] = "";  /* erro para o jogador da vez */
     char evento[TAM_LINHA], erro[TAM_LINHA];
@@ -319,6 +319,12 @@ int main(void) {
            humanos < 0 || humanos > num) {
         printf("Digite um numero de 0 a %d.\n", num);
     }
+    if (humanos < num) {
+        while (!le_inteiro("Nivel do computador (1 facil, 2 medio, 3 dificil)? ", &n_nivel) ||
+               n_nivel < 1 || n_nivel > 3) {
+            printf("Digite 1, 2 ou 3.\n");
+        }
+    }
 
     p = partida_cria(num, (unsigned int) time(NULL));
     if (p == NULL) {
@@ -332,7 +338,7 @@ int main(void) {
 
         /* Humanos ocupam os primeiros lugares; os demais sao o computador. */
         if (vez >= humanos) {
-            bot_joga(p, evento, TAM_LINHA);
+            bot_joga(p, (NivelBot) (n_nivel - 1), evento, TAM_LINHA);
             registra(&historico, p, evento, reveladas);
             continue;
         }

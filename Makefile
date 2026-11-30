@@ -4,6 +4,7 @@
 #   make run      compila e abre a versão de terminal
 #   make gui      compila a versão com janela (precisa da raylib 5.5)
 #   make test     compila e roda todos os testes de tests/
+#   make campeonato  compara os níveis dos bots em milhares de partidas
 #   make windows  gera o CardMarkets.exe a partir do Linux (MinGW + raylib para Windows)
 #   make clean    apaga os arquivos gerados
 
@@ -40,7 +41,7 @@ endif
 MINGW          = x86_64-w64-mingw32
 RAYLIB_WIN_DIR ?= ../vendor/raylib-windows
 
-.PHONY: all run gui test windows clean
+.PHONY: all run gui test campeonato windows clean
 
 all: card_markets
 
@@ -69,6 +70,11 @@ build/%: tests/%.c $(MODULOS) include/*.h
 test: $(addprefix build/,$(TESTES))
 	@for t in $(TESTES); do ./build/$$t || exit 1; done
 	@echo "Todos os testes passaram."
+
+campeonato: $(MODULOS) tests/campeonato.c include/*.h
+	@mkdir -p build
+	$(CC) -std=c99 -Wall -Wextra -O2 -Iinclude -o build/campeonato tests/campeonato.c $(MODULOS)
+	./build/campeonato
 
 clean:
 	rm -rf build card_markets card_markets.exe card_markets_gui CardMarkets.exe

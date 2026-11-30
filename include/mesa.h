@@ -15,6 +15,7 @@
 #define MESA_TAM          8   /* cartas na mesa */
 #define CARTAS_VISTAS     2   /* cartas que cada jogador vê em segredo */
 #define NINGUEM          -1   /* valor de visto_por quando ninguém viu a carta */
+#define VISAO_PUBLICA    99   /* "jogador" que só vê as cartas reveladas */
 
 /* Estado de uma posição da mesa. "Revelada" e "visto_por" ficam aqui e não na
  * carta, porque são o estado da carta NAQUELA posição (decisão da Fase 1). */

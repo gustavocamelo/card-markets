@@ -41,6 +41,7 @@ make          # versão de terminal
 make run      # compila e abre a versão de terminal
 make gui      # versão com janela (precisa da raylib)
 make test     # roda todos os testes
+make campeonato  # compara os níveis do computador em milhares de partidas
 make clean    # apaga os arquivos gerados
 ```
 
@@ -48,7 +49,12 @@ make clean    # apaga os arquivos gerados
 
 - 3 ou 4 jogadores. Cada lugar pode ser ocupado por um **humano** ou pelo **computador**: dá para jogar sozinho contra o computador, com amigos, ou só assistir o computador jogar.
 - Os humanos se revezam no **mesmo computador**. Entre a vez de um humano e a de outro aparece uma tela pedindo para passar o computador, para ninguém ver as cartas do outro.
-- O computador joga com a mesma informação de um humano: só vê as cartas reveladas e as 2 que ele viu em segredo.
+- O computador joga com a mesma informação de um humano: só vê as cartas reveladas, as 2 que ele viu em segredo e as ofertas do mercado.
+- O computador tem três níveis:
+  - **fácil:** estima a soma com erros e às vezes se distrai;
+  - **médio:** decide pelas cartas que conhece;
+  - **difícil:** também tira pistas das ofertas dos outros jogadores.
+- Em 6.000 partidas simuladas com um bot de cada nível, os resultados por partida foram: difícil +6,2 pontos e 43% de vitórias; médio +3,8 e 33%; fácil −10,0 e 20%. Para repetir: `make campeonato`.
 - Na sua vez, você vê as cartas reveladas e as 2 que só você viu, o mercado de ofertas, seus contratos e as últimas jogadas.
 - A versão com janela também mostra a **soma esperada** das cartas, calculada com base nas cartas que você conhece, para ajudar a decidir o preço.
 
@@ -89,7 +95,7 @@ card-markets/
 | mercado | duas listas encadeadas ordenadas (tipo opaco) | ofertas de compra e de venda abertas |
 | partida | vetor de jogadores com índice circular (tipo opaco) | turnos, rodadas, fim de jogo, liquidação e classificação (Insertion Sort) |
 | historico | fila circular em vetor[8] | últimas jogadas, mostradas nas duas interfaces |
-| bot | — | jogadores controlados pelo computador |
+| bot | tabela de parâmetros por nível | jogadores controlados pelo computador (fácil, médio e difícil) |
 | main.c | — | interface em texto |
 | gui.c | — | interface com janela (raylib): mesma Partida, outra forma de mostrar |
 
@@ -98,5 +104,5 @@ card-markets/
 - [x] Fase 1 — proposta e modelagem
 - [x] Fase 2 — partida completa jogável no terminal, com testes
 - [x] Versão com janela gráfica (raylib) e executável para Windows
-- [x] Jogadores controlados pelo computador, TAD Histórico e placar ordenado
+- [x] Jogadores controlados pelo computador (3 níveis), TAD Histórico e placar ordenado
 - [ ] Fase 3 — refinamentos e entrega final
