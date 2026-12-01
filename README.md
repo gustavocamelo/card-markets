@@ -8,6 +8,10 @@ Jogo de negociação inspirado no Figgie: os jogadores compram e vendem contrato
 
 ## Como jogar
 
+### No navegador
+
+A versão web roda direto no navegador, sem instalar nada: **[abrir o Card Markets no navegador](https://claude.ai/artifact/5kxX2mcmKC1yTQtb6bD5oE)**. O link começa privado e só abre para quem o dono compartilhar. Nessa versão, a partida salva dura só enquanto a aba estiver aberta.
+
 ### Versão com janela (Windows) — recomendada
 
 1. Baixe o arquivo **[`windows/CardMarkets.exe`](https://github.com/gustavocamelo/card-markets/raw/main/windows/CardMarkets.exe)** (ou abra a pasta `windows` e clique no botão de download).
@@ -42,6 +46,7 @@ make run      # compila e abre a versão de terminal
 make gui      # versão com janela (precisa da raylib)
 make test     # roda todos os testes
 make campeonato  # compara os níveis do computador em milhares de partidas
+make web      # versão de navegador em build/web (precisa do emscripten)
 make clean    # apaga os arquivos gerados
 ```
 
@@ -54,6 +59,10 @@ make clean    # apaga os arquivos gerados
   - **fácil:** estima a soma com erros e às vezes se distrai;
   - **médio:** decide pelas cartas que conhece;
   - **difícil:** também tira pistas das ofertas dos outros jogadores.
+- **Nomes:** na tela inicial, clique no nome de cada lugar para digitar o nome do jogador.
+- **Primeira partida:** um tour rápido mostra cada parte da tela. Ele pode ser aberto de novo em *Regras → Tour pela tela*.
+- **Sons e animações:** cartas distribuídas uma a uma, ofertas entrando no mercado, sons de negócio e de fim de rodada. O botão *Som* (ou a tecla `M`) liga e desliga o som.
+- **Destaques no fim:** melhor negócio, pior negócio, quem mais negociou e quem mais ofertou.
 - **Salvar e continuar:** o jogo salva sozinho depois de cada jogada, no arquivo `cardmarkets_salvo.txt`. Se fechar no meio, ao abrir de novo aparece **Continuar partida salva**.
 - **Placar acumulado:** no fim da partida, **Próxima partida** joga de novo com a mesma mesa e soma os pontos e as vitórias de cada lugar.
 - **Replay:** no fim da partida, **Ver replay** mostra a partida inteira, jogada por jogada, com todas as cartas à mostra. A versão de terminal lista todas as jogadas.
@@ -82,6 +91,7 @@ card-markets/
 ├── tests/        # um programa de teste por módulo (make test)
 ├── assets/       # fontes (licença OFL) e ícone da versão com janela
 ├── windows/      # CardMarkets.exe pronto para jogar
+├── web/          # página da versão de navegador (make web)
 └── docs/
     ├── fase1/    # entrega da Fase 1 (proposta e modelagem)
     └── imagens/  # capturas de tela
@@ -102,6 +112,7 @@ card-markets/
 | ordenacao | Insertion Sort estável | classificação por pontos (partida e sessão) |
 | sessao | vetores paralelos por jogador | lugares, pontos e vitórias acumulados |
 | salvamento | arquivo texto | grava semente + jogadas; para continuar, recria a partida reaplicando as jogadas |
+| estatisticas | percurso dos contratos e da fila de jogadas | destaques do fim da partida |
 | bot | tabela de parâmetros por nível | jogadores controlados pelo computador (fácil, médio e difícil) |
 | main.c | — | interface em texto |
 | gui.c | — | interface com janela (raylib): mesma Partida, outra forma de mostrar |
@@ -113,4 +124,5 @@ card-markets/
 - [x] Versão com janela gráfica (raylib) e executável para Windows
 - [x] Jogadores controlados pelo computador (3 níveis), TAD Histórico e placar ordenado
 - [x] Replay, salvar e continuar, placar acumulado
+- [x] Nomes, sons, animações, destaques, tour guiado e versão para navegador
 - [ ] Fase 3 — refinamentos e entrega final

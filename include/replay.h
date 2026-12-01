@@ -60,8 +60,10 @@ int replay_jogada(const Replay *r, int i, Jogada *saida);
  * Saída: quantas foram copiadas. Use para percorrer a fila toda. */
 int replay_copia(const Replay *r, Jogada *vetor, int max);
 
-/* Escreve em texto (sem acentos, para servir também ao terminal) o que a
- * jogada fez, por exemplo "Jogador 2 (computador) ofertou VENDA a 46.". */
-void replay_descreve(const Jogada *j, int eh_computador, char *texto, int tam);
+/* Escreve em texto o que a jogada fez, por exemplo
+ * "Ana ofertou VENDA a 46." ou "Jogador 2 (computador) comprou do Bruno por 44.".
+ * nome_contraparte só é usado no aceite (dono da oferta aceita). */
+void replay_descreve(const Jogada *j, const char *nome_jogador, const char *nome_contraparte,
+                     int eh_computador, char *texto, int tam);
 
 #endif

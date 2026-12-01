@@ -9,12 +9,15 @@
  * não dá para "editar" as cartas: cada jogada passa de novo pelas regras.
  *
  * Exemplo de arquivo:
- *   CARDMARKETS 1
+ *   CARDMARKETS 2
  *   jogadores 3
  *   lugares -1 2 0
  *   sessao 1
  *   pontos 4 -4 0
  *   vitorias 1 0 0
+ *   nome Ana
+ *   nome Jogador 2
+ *   nome Jogador 3
  *   semente 1764581234
  *   jogadas 3
  *   O 0 1 46        <- oferta: jogador 0, venda (1), preço 46

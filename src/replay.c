@@ -80,18 +80,19 @@ int replay_copia(const Replay *r, Jogada *vetor, int max) {
     return total;
 }
 
-void replay_descreve(const Jogada *j, int eh_computador, char *texto, int tam) {
-    char quem[40];
-    snprintf(quem, sizeof(quem), "Jogador %d%s", j->jogador + 1, eh_computador ? " (computador)" : "");
+void replay_descreve(const Jogada *j, const char *nome_jogador, const char *nome_contraparte,
+                     int eh_computador, char *texto, int tam) {
+    char quem[64];
+    snprintf(quem, sizeof(quem), "%s%s", nome_jogador, eh_computador ? " (computador)" : "");
     switch (j->tipo) {
         case JOGADA_OFERTA:
             snprintf(texto, tam, "%s ofertou %s a %d.", quem,
                      j->oferta == OFERTA_COMPRA ? "COMPRA" : "VENDA", j->preco);
             break;
         case JOGADA_ACEITE:
-            snprintf(texto, tam, "%s %s Jogador %d por %d.", quem,
-                     j->oferta == OFERTA_VENDA ? "comprou do" : "vendeu para o",
-                     j->contraparte + 1, j->preco);
+            snprintf(texto, tam, "%s %s %s por %d.", quem,
+                     j->oferta == OFERTA_VENDA ? "comprou de" : "vendeu para",
+                     nome_contraparte, j->preco);
             break;
         case JOGADA_CANCELA:
             snprintf(texto, tam, "%s cancelou a oferta #%d.", quem, j->id_oferta);

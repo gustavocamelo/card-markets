@@ -7,8 +7,9 @@ build/
 card_markets
 card_markets_gui
 
-# Partida salva automaticamente pelo jogo
+# Arquivos que o jogo cria sozinho
 cardmarkets_salvo.txt
+cardmarkets_config.txt
 
 # Editores e sistema
 .vscode/

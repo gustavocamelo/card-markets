@@ -1,6 +1,7 @@
 /* teste_salvamento.c - testes da sessão, da ordenação e do salvamento */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "bot.h"
 #include "salvamento.h"
 #include "ordenacao.h"
@@ -95,7 +96,8 @@ int main(void) {
         assert(partida_passar(p) == ACAO_OK);   /* 3 passes: fim da rodada 1 */
         salvamento_refaz_historico(p, &s3, &h);
         replay_jogada(partida_replay(p), 3, &ult);
-        replay_descreve(&ult, 0, esperado, sizeof(esperado));
+        sessao_descreve(&s3, &ult, esperado, sizeof(esperado));
+        assert(strcmp(historico_recente(&h, 1), esperado) == 0);  /* antes do "Fim da rodada" */
         assert(historico_total(&h) == 5);       /* 4 jogadas + fim de rodada */
         for (k = 0; k < historico_total(&h); k++) {
             if (historico_linha(&h, k)[0] == 'F') achou_fim = 1;

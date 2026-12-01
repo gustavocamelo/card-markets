@@ -291,7 +291,7 @@ static void registra(Historico *h, const Partida *p, const Sessao *s, int revela
     Jogada j;
 
     if (replay_jogada(r, replay_total(r) - 1, &j)) {
-        replay_descreve(&j, s->lugar[j.jogador] != LUGAR_HUMANO, linha, sizeof(linha));
+        sessao_descreve(s, &j, linha, sizeof(linha));
         historico_adiciona(h, linha);
     }
     if (mesa_num_reveladas(partida_mesa(p)) > reveladas_antes) {
@@ -419,7 +419,7 @@ static void mostra_replay(const Partida *p, const Sessao *s) {
     printf("REPLAY: todas as %d jogadas da partida\n\n", n);
     for (i = 0; i < n; i++) {
         replay_jogada(r, i, &j);
-        replay_descreve(&j, s->lugar[j.jogador] != LUGAR_HUMANO, linha, sizeof(linha));
+        sessao_descreve(s, &j, linha, sizeof(linha));
         printf("  R%d  %s\n", j.rodada, linha);
         if (!replay_jogada(r, i + 1, &prox) || prox.rodada > j.rodada) {
             salvamento_texto_fim_rodada(p, j.rodada, linha, sizeof(linha));

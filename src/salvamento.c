@@ -1,9 +1,10 @@
 /* salvamento.c - grava e carrega a sessão e a partida em arquivo texto */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "salvamento.h"
 
-#define VERSAO_ARQUIVO 1
+#define VERSAO_ARQUIVO 2   /* 2: com nomes; a 1 (sem nomes) ainda é lida */
 #define MAX_JOGADAS_ARQUIVO 100000   /* limite de segurança contra arquivo estranho */
 
 static void grava_vetor(FILE *f, const char *nome, const int v[], int n) {
@@ -30,6 +31,9 @@ int salvamento_grava(const char *arquivo, const Sessao *s, const Partida *p) {
     fprintf(f, "sessao %d\n", s->partidas);
     grava_vetor(f, "pontos", s->pontos, s->num_jogadores);
     grava_vetor(f, "vitorias", s->vitorias, s->num_jogadores);
+    for (i = 0; i < s->num_jogadores; i++) {
+        fprintf(f, "nome %s\n", s->nome[i]);   /* o resto da linha é o nome */
+    }
     fprintf(f, "semente %u\n", partida_semente(p));
     fprintf(f, "jogadas %d\n", n);
 
@@ -112,7 +116,7 @@ static int le_arquivo(FILE *f, Sessao *s, Replay *r, unsigned int *semente) {
     Jogada jg;
 
     /* cabeçalho */
-    if (fscanf(f, "%31s %d", palavra, &versao) != 2 || versao != VERSAO_ARQUIVO) return 0;
+    if (fscanf(f, "%31s %d", palavra, &versao) != 2 || versao < 1 || versao > VERSAO_ARQUIVO) return 0;
     if (!le_numero(f, "jogadores", &num) || num < MIN_JOGADORES || num > MAX_JOGADORES) return 0;
 
     /* sessão */
@@ -120,6 +124,7 @@ static int le_arquivo(FILE *f, Sessao *s, Replay *r, unsigned int *semente) {
     for (j = 0; j < MAX_JOGADORES; j++) {
         s->lugar[j] = LUGAR_HUMANO;
         s->pontos[j] = s->vitorias[j] = 0;
+        sessao_define_nome(s, j, "");
     }
     if (!le_vetor(f, "lugares", s->lugar, num)) return 0;
     for (j = 0; j < num; j++) {
@@ -128,6 +133,17 @@ static int le_arquivo(FILE *f, Sessao *s, Replay *r, unsigned int *semente) {
     if (!le_numero(f, "sessao", &s->partidas) || s->partidas < 0) return 0;
     if (!le_vetor(f, "pontos", s->pontos, num)) return 0;
     if (!le_vetor(f, "vitorias", s->vitorias, num)) return 0;
+    if (versao >= 2) {
+        for (j = 0; j < num; j++) {
+            char linha[64];
+            size_t n;
+            if (fscanf(f, "%31s", palavra) != 1 || strcmp(palavra, "nome") != 0) return 0;
+            if (fgets(linha, sizeof(linha), f) == NULL) return 0;
+            n = strlen(linha);
+            while (n > 0 && (linha[n - 1] == '\n' || linha[n - 1] == '\r')) linha[--n] = '\0';
+            sessao_define_nome(s, j, linha);
+        }
+    }
 
     /* partida atual: semente e jogadas */
     if (fscanf(f, "%31s %u", palavra, semente) != 2) return 0;
@@ -174,8 +190,7 @@ void salvamento_refaz_historico(const Partida *p, const Sessao *s, Historico *h)
     }
     replay_copia(r, jogadas, n);
     for (i = 0; i < n; i++) {
-        replay_descreve(&jogadas[i], s->lugar[jogadas[i].jogador] != LUGAR_HUMANO,
-                        texto, sizeof(texto));
+        sessao_descreve(s, &jogadas[i], texto, sizeof(texto));
         historico_adiciona(h, texto);
         /* a rodada acabou depois desta jogada se a próxima é de outra rodada,
          * ou se foi a última jogada e a partida já avançou ou terminou */
