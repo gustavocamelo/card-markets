@@ -13,10 +13,11 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -g -Iinclude
 
 # Módulos do jogo (sem interface, para os testes e as duas interfaces reaproveitarem)
 MODULOS = src/baralho.c src/mesa.c src/contrato.c src/jogador.c \
-          src/mercado.c src/partida.c src/historico.c src/bot.c
+          src/mercado.c src/partida.c src/historico.c src/bot.c src/replay.c \
+          src/ordenacao.c src/sessao.c src/salvamento.c
 
 TESTES  = teste_baralho teste_mesa teste_contrato teste_jogador \
-          teste_mercado teste_partida teste_historico teste_bot
+          teste_mercado teste_partida teste_historico teste_bot teste_replay teste_salvamento
 
 # ---------- interface gráfica (raylib) ----------
 # Se a raylib não estiver instalada no sistema, aponte para a pasta que tem
@@ -77,4 +78,4 @@ campeonato: $(MODULOS) tests/campeonato.c include/*.h
 	./build/campeonato
 
 clean:
-	rm -rf build card_markets card_markets.exe card_markets_gui CardMarkets.exe
+	rm -rf build card_markets card_markets.exe card_markets_gui CardMarkets.exe cardmarkets_salvo.txt

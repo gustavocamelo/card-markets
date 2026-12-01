@@ -19,6 +19,7 @@
 #include "partida.h"
 #include "historico.h"
 #include "bot.h"
+#include "salvamento.h"
 #include "gui_fontes.h"
 
 /* ====================================================================== */
@@ -29,6 +30,7 @@
 #define ALTURA   720
 
 #define LINHAS_HISTORICO 7   /* jogadas mostradas no painel */
+#define VISAO_TOTAL    100    /* replay: todas as cartas à mostra */
 #define TAM_LINHA      128
 #define MAX_OFERTAS_TELA 40
 #define PRECO_PADRAO    44
@@ -289,7 +291,7 @@ static void carta(Rectangle r, EstadoCarta estado, int valor, float giro) {
 /* Estado da interface                                                     */
 /* ====================================================================== */
 
-typedef enum { TELA_INICIO, TELA_TROCA, TELA_JOGO, TELA_COMPUTADOR, TELA_FIM } Tela;
+typedef enum { TELA_INICIO, TELA_TROCA, TELA_JOGO, TELA_COMPUTADOR, TELA_FIM, TELA_REPLAY } Tela;
 
 static Partida *partida = NULL;
 static Tela tela = TELA_INICIO;
@@ -316,6 +318,20 @@ static double computador_desde = 0;          /* quando começou a vez do computa
 static bool computador_rapido = false;       /* botão "Acelerar" */
 static bool somente_leitura = false;         /* mercado sem cliques (vez do computador) */
 
+/* sessão (placar acumulado), salvamento e replay */
+static Sessao sessao;                        /* TAD Sessao: lugares e placar acumulado */
+static bool resultado_somado = false;        /* a partida encerrada já entrou na sessão? */
+static unsigned int contador_partidas = 0;   /* ajuda a variar a semente */
+static int salvo_estado = -1;                /* -1: não verificado; 0: não há; 1: há partida salva */
+static char salvo_texto[TAM_LINHA] = "";
+static bool salvo_encerrado = false;
+static Partida *vista = NULL;                /* replay: a partida recriada até o passo atual */
+static int passo = 0;                        /* replay: quantas jogadas já foram aplicadas */
+static bool tocando = false;                 /* replay: avançando sozinho */
+static double proximo_passo_em = 0;
+
+static void abre_replay(void);   /* definida mais abaixo, na seção do replay */
+
 static void mostra_aviso(const char *s, Color cor) {
     strncpy(aviso, s, TAM_LINHA - 1);
     aviso[TAM_LINHA - 1] = '\0';
@@ -334,6 +350,7 @@ static const char *mensagem_erro(ResultadoAcao r) {
         case ERRO_PROPRIA_OFERTA:     return "Você não pode aceitar a sua própria oferta.";
         case ERRO_OFERTA_DE_OUTRO:    return "Só é possível cancelar ofertas suas.";
         case ERRO_MEMORIA:            return "Erro: memória insuficiente.";
+        case ERRO_JOGADA_INVALIDA:    return "Jogada inválida para este ponto da partida.";
     }
     return "Erro desconhecido.";
 }
@@ -354,6 +371,11 @@ static int conta_humanos(void) {
 static void segue_para_proxima_vez(void) {
     int vez;
     if (partida_encerrada(partida)) {
+        if (!resultado_somado) {
+            sessao_registra(&sessao, partida);   /* soma ao placar acumulado (uma vez só) */
+            resultado_somado = true;
+        }
+        salvamento_grava(ARQUIVO_SALVO, &sessao, partida);
         tela = TELA_FIM;
         return;
     }
@@ -375,30 +397,81 @@ static void segue_para_proxima_vez(void) {
     }
 }
 
-static void nova_partida(int num_jogadores) {
+/* Prepara a interface para a partida atual (nova ou carregada). */
+static void prepara_interface(void) {
     int i;
-    if (partida != NULL) partida_libera(partida);
-    partida = partida_cria(num_jogadores, (unsigned int) time(NULL));
-    historico_inicia(&historico);
     for (i = 0; i < MESA_TAM; i++) revelou_em[i] = -10;
     preco = PRECO_PADRAO;
     oferta_selecionada = -1;
+    editando_preco = false;
     noticia_rodada[0] = '\0';
     aviso[0] = '\0';
     ultimo_humano = -1;
+    rolagem[0] = rolagem[1] = 0;
+}
+
+/* Começa uma partida com os lugares da sessão. A semente muda a cada
+ * partida (hora atual + contador), para o baralho não se repetir. */
+static void comeca_partida(void) {
+    unsigned int semente = (unsigned int) time(NULL) * 2654435761u + contador_partidas++;
+    if (partida != NULL) partida_libera(partida);
+    partida = partida_cria(sessao.num_jogadores, semente);
+    historico_inicia(&historico);
+    resultado_somado = false;
+    prepara_interface();
+    salvamento_grava(ARQUIVO_SALVO, &sessao, partida);
     segue_para_proxima_vez();
 }
 
-/* Depois de qualquer ação válida: registra, detecta fim de rodada e passa a vez. */
-static void depois_da_acao(const char *evento, int reveladas_antes) {
-    const Mesa *m = partida_mesa(partida);
-    int agora = mesa_num_reveladas(m);
+/* Sessão nova (placar zerado) com os lugares escolhidos na tela inicial. */
+static void nova_partida(int num_jogadores) {
+    int lugar[MAX_JOGADORES], j;
+    for (j = 0; j < MAX_JOGADORES; j++) {
+        lugar[j] = computador[j] ? (int) nivel[j] : LUGAR_HUMANO;
+    }
+    sessao_inicia(&sessao, num_jogadores, lugar);
+    comeca_partida();
+}
 
-    historico_adiciona(&historico, evento);
+/* Carrega a partida salva e continua de onde parou. */
+static void continua_partida_salva(void) {
+    Sessao lida;
+    Partida *p = salvamento_carrega(ARQUIVO_SALVO, &lida);
+    int j;
+    if (p == NULL) {
+        salvo_estado = 0;
+        mostra_aviso("Não foi possível carregar a partida salva.", COR_VENDA);
+        return;
+    }
+    if (partida != NULL) partida_libera(partida);
+    partida = p;
+    sessao = lida;
+    num_escolhido = sessao.num_jogadores;
+    for (j = 0; j < MAX_JOGADORES; j++) {
+        computador[j] = sessao.lugar[j] != LUGAR_HUMANO;
+        if (computador[j]) nivel[j] = (NivelBot) sessao.lugar[j];
+    }
+    salvamento_refaz_historico(partida, &sessao, &historico);
+    resultado_somado = partida_encerrada(partida);   /* já está somado no arquivo */
+    prepara_interface();
+    segue_para_proxima_vez();
+}
+
+/* Depois de qualquer ação válida: registra no histórico (a partir da
+ * última jogada do replay), detecta fim de rodada, salva e passa a vez. */
+static void depois_da_acao(int reveladas_antes) {
+    const Mesa *m = partida_mesa(partida);
+    const Replay *r = partida_replay(partida);
+    int agora = mesa_num_reveladas(m);
+    char s[TAM_LINHA];
+    Jogada ultima;
+
+    if (replay_jogada(r, replay_total(r) - 1, &ultima)) {
+        replay_descreve(&ultima, computador[ultima.jogador], s, sizeof(s));
+        historico_adiciona(&historico, s);
+    }
     if (agora > reveladas_antes) {
-        char s[TAM_LINHA];
-        sprintf(s, "Fim da rodada %d: carta revelada = %d. Ofertas abertas canceladas.",
-                agora, m->pos[agora - 1].valor);
+        salvamento_texto_fim_rodada(partida, agora, s, sizeof(s));
         historico_adiciona(&historico, s);
         sprintf(noticia_rodada, "Rodada %d encerrada • carta revelada: %d", agora,
                 m->pos[agora - 1].valor);
@@ -408,6 +481,9 @@ static void depois_da_acao(const char *evento, int reveladas_antes) {
     editando_preco = false;
     preco = PRECO_PADRAO;   /* o próximo jogador não vê o preço que este digitou */
     rolagem[0] = rolagem[1] = 0;
+    if (!partida_encerrada(partida)) {
+        salvamento_grava(ARQUIVO_SALVO, &sessao, partida);   /* salva a cada jogada */
+    }
     segue_para_proxima_vez();
 }
 
@@ -423,6 +499,9 @@ static void tela_inicio(void) {
     Rectangle b4 = {LARGURA / 2 + 10, 414, 120, 44};
     Rectangle bc = {LARGURA / 2 - 270, 594, 260, 54};
     Rectangle br = {LARGURA / 2 + 10, 594, 260, 54};
+    Rectangle bs = {LARGURA / 2 - 360, 594, 300, 54};   /* com partida salva: 3 botões */
+    Rectangle bn = {LARGURA / 2 - 48, 594, 220, 54};
+    Rectangle bj = {LARGURA / 2 + 184, 594, 176, 54};
     const float larg_lugar = 210, espaco = 12;
     float x0 = (LARGURA - (num_escolhido * larg_lugar + (num_escolhido - 1) * espaco)) / 2;
     char s[64];
@@ -480,10 +559,40 @@ static void tela_inicio(void) {
         texto(s, r.x + 42, r.y + 32, F_TEXTO, 15, computador[i] ? COR_TEXTO_2 : COR_JOGADOR[i]);
     }
 
-    if (botao(bc, "Começar partida", COR_OURO, true, 20) || IsKeyPressed(KEY_ENTER)) {
-        nova_partida(num_escolhido);
+    /* existe partida salva? (verifica uma vez ao abrir a tela) */
+    if (salvo_estado == -1) {
+        Sessao lida;
+        Partida *p = salvamento_carrega(ARQUIVO_SALVO, &lida);
+        salvo_estado = (p != NULL);
+        if (p != NULL) {
+            salvo_encerrado = partida_encerrada(p);
+            if (salvo_encerrado) {
+                sprintf(salvo_texto, "%d jogadores • %d partida(s) na sessão", lida.num_jogadores,
+                        lida.partidas);
+            } else {
+                sprintf(salvo_texto, "%d jogadores • rodada %d de %d", lida.num_jogadores,
+                        partida_rodada(p), MESA_TAM);
+            }
+            partida_libera(p);
+        }
     }
-    if (botao_leve(br, "Como jogar", true, 18)) mostrando_regras = true;
+
+    if (salvo_estado == 1) {
+        if (botao(bs, salvo_encerrado ? "Continuar sessão salva" : "Continuar partida salva",
+                  COR_OURO, true, 19) || IsKeyPressed(KEY_ENTER)) {
+            continua_partida_salva();
+            return;
+        }
+        texto_centro(salvo_texto, (Rectangle){bs.x, bs.y + bs.height + 6, bs.width, 18},
+                     F_TEXTO, 13, COR_TEXTO_3);
+        if (botao_leve(bn, "Nova partida", true, 18)) nova_partida(num_escolhido);
+        if (botao_leve(bj, "Como jogar", true, 18)) mostrando_regras = true;
+    } else {
+        if (botao(bc, "Começar partida", COR_OURO, true, 20) || IsKeyPressed(KEY_ENTER)) {
+            nova_partida(num_escolhido);
+        }
+        if (botao_leve(br, "Como jogar", true, 18)) mostrando_regras = true;
+    }
 
     texto_centro("Humanos se revezam no mesmo computador • Projeto de Estruturas de Dados – UFSCar",
                  (Rectangle){0, 684, LARGURA, 24}, F_TEXTO, 14, COR_TEXTO_3);
@@ -578,14 +687,23 @@ static void painel_mesa(int vez, Estimativa e) {
         Rectangle r = {p.x + 28 + i * 92, p.y + 64, 80, 112};
         const PosicaoMesa *pos = &m->pos[i];
         EstadoCarta est = pos->revelada ? CARTA_REVELADA
-                        : (pos->visto_por == vez ? CARTA_MINHA : CARTA_ESCONDIDA);
+                        : (pos->visto_por == vez || vez == VISAO_TOTAL ? CARTA_MINHA : CARTA_ESCONDIDA);
         float giro = 1;
 
         if (pos->revelada && t - revelou_em[i] < 0.6) giro = (float) ((t - revelou_em[i]) / 0.6);
         carta(r, est, pos->valor, giro);
 
-        if (est == CARTA_MINHA) {
+        if (est == CARTA_MINHA && vez != VISAO_TOTAL) {
             etiqueta("SÓ VOCÊ", r.x + 9, r.y - 26, COR_OURO, COR_FUNDO);
+        } else if (vez == VISAO_TOTAL && !pos->revelada) {
+            /* replay: mostra quem tinha visto cada carta ainda escondida */
+            if (pos->visto_por >= 0) {
+                sprintf(s, "J%d viu", pos->visto_por + 1);
+                etiqueta(s, r.x + 12, r.y - 26, com_alfa(COR_JOGADOR[pos->visto_por], 0.3f),
+                         COR_JOGADOR[pos->visto_por]);
+            } else {
+                etiqueta("ninguém viu", r.x + 1, r.y - 26, COR_PAINEL_2, COR_TEXTO_2);
+            }
         }
         if (i == mesa_num_reveladas(m)) {
             texto_centro("próxima", (Rectangle){r.x, r.y + r.height + 6, r.width, 18},
@@ -594,6 +712,14 @@ static void painel_mesa(int vez, Estimativa e) {
     }
 
     /* resumo do que o jogador sabe */
+    if (vez == VISAO_TOTAL) {
+        sprintf(s, "Replay: todas as cartas à mostra. Reveladas até aqui: %d.",
+                mesa_num_reveladas(m));
+        texto(s, p.x + 30, p.y + 214, F_TEXTO, 16, COR_TEXTO);
+        sprintf(s, "Soma final: %d", mesa_soma(m));
+        texto(s, p.x + 30, p.y + 236, F_FORTE, 16, COR_OURO);
+        return;
+    }
     if (vez == VISAO_PUBLICA) {
         sprintf(s, "Cartas reveladas: %d, que somam %d. As cartas dos jogadores ficam escondidas.",
                 e.conhecidas, e.soma_conhecida);
@@ -636,30 +762,23 @@ static void fecha_edicao_preco(void) {
 }
 
 static void tenta_ofertar(TipoOferta tipo) {
-    int vez = partida_vez(partida);
     int antes = mesa_num_reveladas(partida_mesa(partida));
     ResultadoAcao r;
 
     fecha_edicao_preco();
     r = partida_ofertar(partida, tipo, preco);
     if (r == ACAO_OK) {
-        char s[TAM_LINHA];
-        sprintf(s, "Jogador %d ofertou %s a %d.", vez + 1,
-                tipo == OFERTA_COMPRA ? "COMPRA" : "VENDA", preco);
-        depois_da_acao(s, antes);
+        depois_da_acao(antes);
     } else {
         mostra_aviso(mensagem_erro(r), COR_VENDA);
     }
 }
 
 static void tenta_passar(void) {
-    int vez = partida_vez(partida);
     int antes = mesa_num_reveladas(partida_mesa(partida));
-    char s[TAM_LINHA];
     fecha_edicao_preco();
     partida_passar(partida);
-    sprintf(s, "Jogador %d passou.", vez + 1);
-    depois_da_acao(s, antes);
+    depois_da_acao(antes);
 }
 
 static void painel_acoes(int vez) {
@@ -833,7 +952,8 @@ static void painel_mercado(int vez) {
     DrawLine((int) p.x + 218, (int) p.y + 54, (int) p.x + 218, (int) (p.y + p.height - 76), COR_BORDA);
 
     if (somente_leitura) {
-        botao(ba, "Vez do computador", COR_NEUTRO, false, 16);
+        botao(ba, tela == TELA_REPLAY ? "Mercado neste ponto da partida" : "Vez do computador",
+              COR_NEUTRO, false, 16);
         return;
     }
     existe = oferta_selecionada >= 0 &&
@@ -850,8 +970,7 @@ static void painel_mercado(int vez) {
             int antes = mesa_num_reveladas(partida_mesa(partida));
             ResultadoAcao r = partida_cancelar(partida, o.id);
             if (r == ACAO_OK) {
-                sprintf(s, "Jogador %d cancelou a oferta #%d.", vez + 1, o.id);
-                depois_da_acao(s, antes);
+                depois_da_acao(antes);
             } else {
                 mostra_aviso(mensagem_erro(r), COR_VENDA);
             }
@@ -862,10 +981,7 @@ static void painel_mercado(int vez) {
             int antes = mesa_num_reveladas(partida_mesa(partida));
             ResultadoAcao r = partida_aceitar(partida, o.id);
             if (r == ACAO_OK) {
-                sprintf(s, "Jogador %d %s Jogador %d por %d.", vez + 1,
-                        o.tipo == OFERTA_VENDA ? "comprou do" : "vendeu para o",
-                        o.jogador + 1, o.preco);
-                depois_da_acao(s, antes);
+                depois_da_acao(antes);
             } else {
                 mostra_aviso(mensagem_erro(r), COR_VENDA);
             }
@@ -997,7 +1113,7 @@ static void tela_computador(void) {
         char desc[TAM_LINHA];
         int antes = mesa_num_reveladas(partida_mesa(partida));
         bot_joga(partida, nivel[vez], desc, TAM_LINHA);
-        depois_da_acao(desc, antes);
+        depois_da_acao(antes);
     }
 }
 
@@ -1058,8 +1174,12 @@ static void tela_fim(void) {
         texto(s, pc.x + 440, y, F_FORTE, 16, -rc >= 0 ? COR_COMPRA : COR_VENDA);
     }
 
-    /* placar com barras */
+    /* placar com barras (e, a partir da 2ª partida, o placar acumulado da sessão) */
     painel(pp, "Placar", "a soma dos pontos é sempre zero");
+    if (sessao.partidas >= 2) {
+        sprintf(s, "Sessão: %d partidas", sessao.partidas);
+        texto_direita(s, pp.x + pp.width - 18, pp.y + 17, F_FORTE, 14, COR_OURO);
+    }
     for (i = 0; i < num; i++) {
         int pts = partida_jogador(partida, i)->pontos;
         if (abs(pts) > maior) maior = abs(pts);
@@ -1070,7 +1190,7 @@ static void tela_fim(void) {
         int pts = partida_jogador(partida, jog)->pontos;
         int lugar = partida_posicao(partida, jog);
         float y = pp.y + 70 + pos * 74;
-        float meio = pp.x + 400, larg = 130.0f * abs(pts) / maior;
+        float meio = pp.x + 330, larg = 100.0f * abs(pts) / maior;
 
         sprintf(s, "%dº", lugar);
         texto(s, pp.x + 22, y + 3, F_TITULO, 26, lugar == 1 ? COR_OURO : COR_TEXTO_2);
@@ -1090,14 +1210,212 @@ static void tela_fim(void) {
         if (pts < 0) sprintf(s, "−%d", -pts); else sprintf(s, "+%d", pts);
         if (pts >= 0) texto(s, meio + larg + 10, y + 5, F_TITULO, 22, COR_TEXTO);
         else texto_direita(s, meio - larg - 10, y + 5, F_TITULO, 22, COR_TEXTO);
+
+        if (sessao.partidas >= 2) {
+            int acc = sessao.pontos[jog];
+            if (acc < 0) sprintf(s, "−%d", -acc); else sprintf(s, "+%d", acc);
+            texto_direita(s, pp.x + pp.width - 18, y + 4, F_TITULO, 20,
+                          acc >= 0 ? COR_COMPRA : COR_VENDA);
+            sprintf(s, "%d vitória%s", sessao.vitorias[jog], sessao.vitorias[jog] == 1 ? "" : "s");
+            texto_direita(s, pp.x + pp.width - 18, y + 30, F_TEXTO, 13, COR_TEXTO_3);
+        }
+    }
+    if (sessao.partidas >= 2) {
+        DrawLine((int) pp.x + 496, (int) pp.y + 60, (int) pp.x + 496, (int) (pp.y + pp.height - 20), COR_BORDA);
     }
 
-    if (botao((Rectangle){LARGURA / 2 - 250, 656, 240, 48}, "Nova partida", COR_OURO, true, 20)) {
+    if (botao((Rectangle){LARGURA / 2 - 350, 656, 240, 48}, "Próxima partida", COR_OURO, true, 19)) {
+        comeca_partida();   /* mesma mesa: o placar da sessão continua somando */
+        return;
+    }
+    if (botao_leve((Rectangle){LARGURA / 2 - 98, 656, 196, 48}, "Ver replay", true, 18)) {
+        abre_replay();
+        return;
+    }
+    if (botao_leve((Rectangle){LARGURA / 2 + 110, 656, 240, 48}, "Menu inicial", true, 18)) {
+        salvo_estado = -1;   /* a tela inicial verifica de novo a partida salva */
         tela = TELA_INICIO;
     }
-    if (botao_leve((Rectangle){LARGURA / 2 + 10, 656, 240, 48}, "Sair do jogo", true, 18)) {
-        sair = true;
+}
+
+/* ====================================================================== */
+/* Tela: replay (rever a partida jogada por jogada)                        */
+/* ====================================================================== */
+
+#define TEMPO_POR_JOGADA 0.6   /* segundos entre jogadas no modo "Reproduzir" */
+
+static Jogada *jogadas_replay = NULL;   /* cópia das jogadas, para a linha do tempo */
+static int total_replay = 0;
+
+/* Recria a partida até a jogada k (0 = início). */
+static void replay_vai_para(int k) {
+    if (k < 0) k = 0;
+    if (k > total_replay) k = total_replay;
+    passo = k;
+    if (vista != NULL) partida_libera(vista);
+    vista = partida_reconstroi(partida_num_jogadores(partida), partida_semente(partida),
+                               partida_replay(partida), passo);
+}
+
+static void fecha_replay(void) {
+    if (vista != NULL) partida_libera(vista);
+    vista = NULL;
+    free(jogadas_replay);
+    jogadas_replay = NULL;
+    total_replay = 0;
+    tocando = false;
+}
+
+static void abre_replay(void) {
+    const Replay *r = partida_replay(partida);
+    fecha_replay();
+    total_replay = replay_total(r);
+    jogadas_replay = malloc((total_replay > 0 ? total_replay : 1) * sizeof(Jogada));
+    if (jogadas_replay == NULL) {
+        mostra_aviso("Erro: memória insuficiente para o replay.", COR_VENDA);
+        return;
     }
+    replay_copia(r, jogadas_replay, total_replay);
+    replay_vai_para(0);
+    tela = TELA_REPLAY;
+}
+
+static void barra_replay(void) {
+    char s[TAM_LINHA];
+    Rectangle voltar = {LARGURA - 24 - 190, 14, 190, 36};
+    int rodada = vista != NULL ? partida_rodada(vista) : 1;
+
+    texto("CARD MARKETS", 24, 20, F_TITULO, 26, COR_TEXTO);
+    texto_centro("Replay da partida", (Rectangle){0, 10, LARGURA, 24}, F_FORTE, 18, COR_OURO);
+    sprintf(s, "jogada %d de %d • rodada %d", passo, total_replay, rodada);
+    texto_centro(s, (Rectangle){0, 36, LARGURA, 20}, F_TEXTO, 14, COR_TEXTO_2);
+    if (botao_leve(voltar, "Voltar ao placar", true, 16) || IsKeyPressed(KEY_ESCAPE)) {
+        fecha_replay();
+        tela = TELA_FIM;
+    }
+}
+
+static void painel_controles_replay(void) {
+    Rectangle p = {24, 352, 780, 168};
+    Rectangle barra = {p.x + 20, p.y + 62, p.width - 40, 12};
+    Rectangle b1 = {p.x + 20, p.y + 100, 120, 44};
+    Rectangle b2 = {p.x + 150, p.y + 100, 120, 44};
+    Rectangle b3 = {p.x + 280, p.y + 100, 220, 44};
+    Rectangle b4 = {p.x + 510, p.y + 100, 120, 44};
+    Rectangle b5 = {p.x + 640, p.y + 100, 120, 44};
+    float frac = total_replay > 0 ? (float) passo / total_replay : 0;
+    int i;
+
+    painel(p, "Controles", "setas: jogada a jogada • espaço: reproduzir");
+
+    /* barra de progresso, com marcas onde cada rodada começa; clique para pular */
+    caixa(barra, 6, COR_FUNDO);
+    caixa((Rectangle){barra.x, barra.y, barra.width * frac, barra.height}, 6, COR_OURO);
+    for (i = 1; i < total_replay; i++) {
+        if (jogadas_replay[i].rodada != jogadas_replay[i - 1].rodada) {
+            float x = barra.x + barra.width * i / total_replay;
+            DrawLine((int) x, (int) barra.y - 4, (int) x, (int) (barra.y + barra.height + 4), COR_TEXTO_2);
+        }
+    }
+    {
+        Rectangle area = {barra.x, barra.y - 8, barra.width, barra.height + 16};
+        if (sobre(area)) {
+            mao = true;
+            if (clicou) {
+                tocando = false;
+                replay_vai_para((int) ((mouse.x - barra.x) / barra.width * total_replay + 0.5f));
+            }
+        }
+    }
+
+    if (botao_leve(b1, "« Início", true, 16) || IsKeyPressed(KEY_HOME)) {
+        tocando = false;
+        replay_vai_para(0);
+    }
+    if (botao_leve(b2, "Voltar", passo > 0, 16) || IsKeyPressed(KEY_LEFT)) {
+        tocando = false;
+        replay_vai_para(passo - 1);
+    }
+    if (botao(b3, tocando ? "Pausar" : "Reproduzir", COR_OURO, true, 18) || IsKeyPressed(KEY_SPACE)) {
+        if (!tocando && passo >= total_replay) replay_vai_para(0);   /* no fim: recomeça */
+        tocando = !tocando;
+        proximo_passo_em = GetTime() + TEMPO_POR_JOGADA;
+    }
+    if (botao_leve(b4, "Avançar", passo < total_replay, 16) || IsKeyPressed(KEY_RIGHT)) {
+        tocando = false;
+        replay_vai_para(passo + 1);
+    }
+    if (botao_leve(b5, "Fim »", true, 16) || IsKeyPressed(KEY_END)) {
+        tocando = false;
+        replay_vai_para(total_replay);
+    }
+}
+
+static void painel_linha_do_tempo(void) {
+    Rectangle p = {24, 532, 780, 172};
+    int primeira = passo - 4, i, k;
+    char s[TAM_LINHA], linha[TAM_LINHA + 16];
+
+    painel(p, "Linha do tempo", "clique numa jogada para ir até ela");
+    if (primeira > total_replay - 7) primeira = total_replay - 7;
+    if (primeira < 0) primeira = 0;
+    if (total_replay == 0) {
+        texto("Nenhuma jogada nesta partida.", p.x + 20, p.y + 50, F_TEXTO, 15, COR_TEXTO_3);
+    }
+    for (k = 0; k < 7 && primeira + k < total_replay; k++) {
+        const Jogada *j;
+        Rectangle r = {p.x + 14, p.y + 42 + k * 18.0f, p.width - 28, 18};
+        bool feita, atual;
+        i = primeira + k;
+        j = &jogadas_replay[i];
+        feita = i < passo;
+        atual = i == passo - 1;
+        if (sobre(r)) {
+            mao = true;
+            if (clicou) {
+                tocando = false;
+                replay_vai_para(i + 1);
+            }
+        }
+        if (atual) caixa(r, 6, com_alfa(COR_OURO, 0.16f));
+        replay_descreve(j, computador[j->jogador], s, sizeof(s));
+        sprintf(linha, "R%d   %s", j->rodada, s);
+        texto(linha, r.x + 8, r.y + 1, F_TEXTO, 15,
+              atual ? COR_OURO : (feita ? COR_TEXTO : COR_TEXTO_3));
+    }
+}
+
+static void tela_replay(void) {
+    Partida *real = partida;
+
+    if (vista == NULL) {   /* não foi possível recriar: volta ao placar */
+        fecha_replay();
+        tela = TELA_FIM;
+        return;
+    }
+    if (tocando && !mostrando_regras && GetTime() >= proximo_passo_em) {
+        if (passo < total_replay) {
+            replay_vai_para(passo + 1);
+            proximo_passo_em = GetTime() + TEMPO_POR_JOGADA;
+        } else {
+            tocando = false;
+        }
+    }
+
+    /* Os painéis desenham a variável global "partida"; durante o replay ela
+     * aponta para a partida recriada até o passo atual, só para leitura. */
+    partida = vista;
+    somente_leitura = true;
+    painel_mesa(VISAO_TOTAL, mesa_estimativa(partida_mesa(vista), VISAO_TOTAL));
+    painel_mercado(VISAO_TOTAL);
+    painel_todos_contratos();
+    somente_leitura = false;
+    partida = real;
+
+    painel_controles_replay();
+    if (tela != TELA_REPLAY) return;
+    painel_linha_do_tempo();
+    barra_replay();
 }
 
 /* ====================================================================== */
@@ -1183,6 +1501,7 @@ int main(void) {
                 case TELA_JOGO:   tela_jogo();   break;
                 case TELA_COMPUTADOR: tela_computador(); break;
                 case TELA_FIM:    tela_fim();    break;
+                case TELA_REPLAY: tela_replay(); break;
             }
             clicou = c;
             mouse = mm;
@@ -1195,6 +1514,7 @@ int main(void) {
                 case TELA_JOGO:   tela_jogo();   break;
                 case TELA_COMPUTADOR: tela_computador(); break;
                 case TELA_FIM:    tela_fim();    break;
+                case TELA_REPLAY: tela_replay(); break;
             }
         }
 
@@ -1218,6 +1538,7 @@ int main(void) {
         EndDrawing();
     }
 
+    fecha_replay();
     UnloadRenderTexture(alvo);
     libera_fontes();
     if (partida != NULL) partida_libera(partida);

@@ -7,6 +7,9 @@ build/
 card_markets
 card_markets_gui
 
+# Partida salva automaticamente pelo jogo
+cardmarkets_salvo.txt
+
 # Editores e sistema
 .vscode/
 .idea/

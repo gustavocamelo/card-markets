@@ -14,6 +14,7 @@
 #include "partida.h"
 #include "historico.h"
 #include "bot.h"
+#include "salvamento.h"
 
 #define TAM_LINHA 128
 #define MAX_OFERTAS_TELA 32
@@ -282,34 +283,36 @@ static ResultadoAcao executa_opcao(Partida *p, int opcao, char *evento, char *er
     return ERRO_OFERTA_INEXISTENTE;
 }
 
-/* Guarda no historico o que aconteceu e, se a rodada acabou, a carta revelada. */
-static void registra(Historico *h, const Partida *p, const char *evento, int reveladas_antes) {
-    const Mesa *m = partida_mesa(p);
-    historico_adiciona(h, evento);
-    if (mesa_num_reveladas(m) > reveladas_antes) {
-        char linha[TAM_LINHA];
-        sprintf(linha, "FIM DA RODADA %d: carta revelada = %d; ofertas abertas canceladas.",
-                reveladas_antes + 1, m->pos[mesa_num_reveladas(m) - 1].valor);
+/* Guarda no historico a ultima jogada e, se a rodada acabou, a carta revelada.
+ * O texto vem do TAD Replay, igual ao da versao com janela. */
+static void registra(Historico *h, const Partida *p, const Sessao *s, int reveladas_antes) {
+    const Replay *r = partida_replay(p);
+    char linha[TAM_LINHA];
+    Jogada j;
+
+    if (replay_jogada(r, replay_total(r) - 1, &j)) {
+        replay_descreve(&j, s->lugar[j.jogador] != LUGAR_HUMANO, linha, sizeof(linha));
+        historico_adiciona(h, linha);
+    }
+    if (mesa_num_reveladas(partida_mesa(p)) > reveladas_antes) {
+        salvamento_texto_fim_rodada(p, reveladas_antes + 1, linha, sizeof(linha));
         historico_adiciona(h, linha);
     }
 }
 
-/* ---------- programa principal ---------- */
+/* Pergunta de sim ou nao. Saida: 1 se a resposta comecar com s ou S. */
+static int pergunta_sim(const char *pergunta) {
+    char buf[TAM_LINHA];
+    printf("%s", pergunta);
+    le_linha(buf);
+    return buf[0] == 's' || buf[0] == 'S';
+}
 
-int main(void) {
-    Partida *p;
-    int num, humanos, opcao, vez, ultimo_humano = -1, reveladas, n_nivel = 2;
-    Historico historico;
-    char mensagem[TAM_LINHA] = "";  /* erro para o jogador da vez */
-    char evento[TAM_LINHA], erro[TAM_LINHA];
-    ResultadoAcao r;
+/* Monta uma sessao nova perguntando quantos jogadores, quantos humanos e o
+ * nivel do computador. Os humanos ocupam os primeiros lugares. */
+static void configura_sessao(Sessao *s) {
+    int num, humanos, n_nivel = 2, j, lugar[MAX_JOGADORES];
 
-    historico_inicia(&historico);
-    limpa_tela();
-    printf("=========================\n");
-    printf("      CARD MARKETS\n");
-    printf("=========================\n\n");
-    printf("Negocie contratos que valem a soma de 8 cartas escondidas.\n\n");
     while (!le_inteiro("Quantos jogadores (3 ou 4)? ", &num) ||
            num < MIN_JOGADORES || num > MAX_JOGADORES) {
         printf("Digite 3 ou 4.\n");
@@ -325,21 +328,38 @@ int main(void) {
             printf("Digite 1, 2 ou 3.\n");
         }
     }
-
-    p = partida_cria(num, (unsigned int) time(NULL));
-    if (p == NULL) {
-        printf("Erro ao criar a partida.\n");
-        return 1;
+    for (j = 0; j < MAX_JOGADORES; j++) {
+        lugar[j] = (j < humanos) ? LUGAR_HUMANO : n_nivel - 1;
     }
+    sessao_inicia(s, num, lugar);
+}
+
+static int conta_humanos(const Sessao *s) {
+    int j, n = 0;
+    for (j = 0; j < s->num_jogadores; j++) {
+        if (s->lugar[j] == LUGAR_HUMANO) n++;
+    }
+    return n;
+}
+
+/* Joga a partida ate o fim. Salva depois de cada jogada.
+ * Saida: 1 se a partida terminou, 0 se o jogador escolheu sair. */
+static int joga_partida(Partida *p, const Sessao *s, Historico *h) {
+    int opcao, vez, ultimo_humano = -1, reveladas;
+    int humanos = conta_humanos(s);
+    char mensagem[TAM_LINHA] = "";  /* erro para o jogador da vez */
+    char evento[TAM_LINHA], erro[TAM_LINHA];
+    ResultadoAcao r;
 
     while (!partida_encerrada(p)) {
         vez = partida_vez(p);
         reveladas = mesa_num_reveladas(partida_mesa(p));
 
-        /* Humanos ocupam os primeiros lugares; os demais sao o computador. */
-        if (vez >= humanos) {
-            bot_joga(p, (NivelBot) (n_nivel - 1), evento, TAM_LINHA);
-            registra(&historico, p, evento, reveladas);
+        /* vez do computador: joga sozinho */
+        if (s->lugar[vez] != LUGAR_HUMANO) {
+            bot_joga(p, (NivelBot) s->lugar[vez], evento, TAM_LINHA);
+            registra(h, p, s, reveladas);
+            salvamento_grava(ARQUIVO_SALVO, s, p);
             continue;
         }
 
@@ -356,7 +376,7 @@ int main(void) {
         mostra_mesa(p, vez);
         mostra_mercado(p, vez);
         mostra_contratos(p, vez);
-        historico_mostra(&historico);
+        historico_mostra(h);
         if (mensagem[0] != '\0') {
             printf(">> %s\n\n", mensagem);
             mensagem[0] = '\0';
@@ -369,8 +389,7 @@ int main(void) {
             continue;
         }
         if (opcao == 0) {
-            printf("Partida encerrada pelo jogador.\n");
-            partida_libera(p);
+            printf("\nA partida esta salva. Abra o jogo de novo para continuar.\n");
             return 0;
         }
         if (opcao == 6) {
@@ -383,13 +402,115 @@ int main(void) {
             strcpy(mensagem, erro[0] != '\0' ? erro : partida_mensagem(r));
             continue;   /* acao recusada: o mesmo jogador tenta de novo */
         }
+        registra(h, p, s, reveladas);
+        salvamento_grava(ARQUIVO_SALVO, s, p);   /* salva a cada jogada */
+    }
+    return 1;
+}
 
-        /* Guarda o que aconteceu para os outros jogadores verem. */
-        registra(&historico, p, evento, reveladas);
+/* Replay em texto: todas as jogadas da partida, rodada por rodada. */
+static void mostra_replay(const Partida *p, const Sessao *s) {
+    const Replay *r = partida_replay(p);
+    int i, n = replay_total(r);
+    char linha[TAM_LINHA];
+    Jogada j, prox;
+
+    limpa_tela();
+    printf("REPLAY: todas as %d jogadas da partida\n\n", n);
+    for (i = 0; i < n; i++) {
+        replay_jogada(r, i, &j);
+        replay_descreve(&j, s->lugar[j.jogador] != LUGAR_HUMANO, linha, sizeof(linha));
+        printf("  R%d  %s\n", j.rodada, linha);
+        if (!replay_jogada(r, i + 1, &prox) || prox.rodada > j.rodada) {
+            salvamento_texto_fim_rodada(p, j.rodada, linha, sizeof(linha));
+            printf("      -- %s\n", linha);
+        }
+    }
+    espera_enter();
+}
+
+/* Placar acumulado da sessao (a partir da 2a partida). */
+static void mostra_sessao(const Sessao *s) {
+    int ordem[MAX_JOGADORES], i, j;
+    if (s->partidas < 2) return;
+    printf("\nPLACAR DA SESSAO (%d partidas)\n", s->partidas);
+    sessao_classificacao(s, ordem);   /* Insertion Sort */
+    for (i = 0; i < s->num_jogadores; i++) {
+        j = ordem[i];
+        printf("    %do - Jogador %d: %+d pontos, %d vitoria(s)\n", i + 1, nome(j),
+               s->pontos[j], s->vitorias[j]);
+    }
+}
+
+/* ---------- programa principal ---------- */
+
+int main(void) {
+    Partida *p = NULL;
+    Sessao sessao;
+    Historico historico;
+    unsigned int contador = 0;
+    int opcao;
+
+    historico_inicia(&historico);
+    limpa_tela();
+    printf("=========================\n");
+    printf("      CARD MARKETS\n");
+    printf("=========================\n\n");
+    printf("Negocie contratos que valem a soma de 8 cartas escondidas.\n\n");
+
+    /* continuar a partida salva, se houver */
+    if (salvamento_existe(ARQUIVO_SALVO)) {
+        p = salvamento_carrega(ARQUIVO_SALVO, &sessao);
+        if (p != NULL && pergunta_sim("Existe uma partida salva. Continuar? (s/n) ")) {
+            salvamento_refaz_historico(p, &sessao, &historico);
+        } else {
+            partida_libera(p);
+            p = NULL;
+        }
+    }
+    if (p == NULL) {
+        configura_sessao(&sessao);
+        p = partida_cria(sessao.num_jogadores, (unsigned int) time(NULL));
+        if (p == NULL) {
+            printf("Erro ao criar a partida.\n");
+            return 1;
+        }
+        salvamento_grava(ARQUIVO_SALVO, &sessao, p);
     }
 
-    tela_final(p);
+    for (;;) {
+        if (!partida_encerrada(p)) {
+            if (!joga_partida(p, &sessao, &historico)) {
+                partida_libera(p);
+                return 0;   /* saiu no meio: fica salva */
+            }
+            sessao_registra(&sessao, p);                 /* placar acumulado */
+            salvamento_grava(ARQUIVO_SALVO, &sessao, p);
+        }
+
+        do {
+            tela_final(p);
+            mostra_sessao(&sessao);
+            printf("\n1) Proxima partida (mesma mesa)   2) Ver todas as jogadas   0) Sair\n");
+            while (!le_inteiro("Escolha: ", &opcao) || opcao < 0 || opcao > 2) {
+                printf("Digite 0, 1 ou 2.\n");
+            }
+            if (opcao == 2) mostra_replay(p, &sessao);
+        } while (opcao == 2);
+
+        if (opcao == 0) break;
+
+        /* proxima partida: nova semente, mesma sessao */
+        partida_libera(p);
+        p = partida_cria(sessao.num_jogadores, (unsigned int) time(NULL) * 2654435761u + ++contador);
+        if (p == NULL) {
+            printf("Erro ao criar a partida.\n");
+            return 1;
+        }
+        historico_inicia(&historico);
+        salvamento_grava(ARQUIVO_SALVO, &sessao, p);
+    }
+
     partida_libera(p);
-    espera_enter();   /* no Windows, impede a janela de fechar antes da leitura */
     return 0;
 }

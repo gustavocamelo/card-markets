@@ -25,6 +25,7 @@
 #include "jogador.h"
 #include "contrato.h"
 #include "mercado.h"
+#include "replay.h"
 
 #define MIN_JOGADORES 3
 #define MAX_JOGADORES 4
@@ -40,7 +41,8 @@ typedef enum {
     ERRO_OFERTA_INEXISTENTE,
     ERRO_PROPRIA_OFERTA,       /* tentou aceitar a própria oferta */
     ERRO_OFERTA_DE_OUTRO,      /* tentou cancelar oferta de outro jogador */
-    ERRO_MEMORIA
+    ERRO_MEMORIA,
+    ERRO_JOGADA_INVALIDA       /* jogada de replay/arquivo que não é da vez certa */
 } ResultadoAcao;
 
 /* Cria e prepara uma partida: embaralha, monta a mesa e distribui as cartas
@@ -76,14 +78,37 @@ const ListaContratos *partida_contratos(const Partida *p);
 int partida_vencedores(const Partida *p, int ids[MAX_JOGADORES]);
 
 /* Classificação final: preenche ordem com os IDs dos jogadores, do maior
- * para o menor número de pontos. Usa INSERTION SORT, que é estável: em caso
- * de empate, o jogador de ID menor continua na frente. O(n^2), com n <= 4.
+ * para o menor número de pontos. Usa o INSERTION SORT de ordenacao.h, que é
+ * estável: em caso de empate, o jogador de ID menor continua na frente.
  * Saída: quantos jogadores foram ordenados. */
 int partida_classificacao(const Partida *p, int ordem[MAX_JOGADORES]);
 
 /* Posição do jogador na classificação (1 = primeiro lugar). Jogadores
  * empatados ficam na mesma posição: 1 + quantos têm mais pontos que ele. */
 int partida_posicao(const Partida *p, int id);
+
+/* ---------- replay, salvamento e reconstrução ----------
+ * Toda jogada aceita pelas regras é registrada no TAD Replay da partida.
+ * Como o embaralhamento depende só da semente, a mesma semente + as mesmas
+ * jogadas recriam exatamente a mesma partida. */
+
+/* Semente usada para embaralhar esta partida. */
+unsigned int partida_semente(const Partida *p);
+
+/* Todas as jogadas feitas até agora, em ordem (só leitura). */
+const Replay *partida_replay(const Partida *p);
+
+/* Aplica uma jogada registrada (oferta, aceite, cancela ou passe). Confere
+ * que é a vez do jogador da jogada. Saída: ACAO_OK ou o motivo da recusa. */
+ResultadoAcao partida_aplica(Partida *p, const Jogada *j);
+
+/* Cria uma partida nova com a mesma semente e aplica as primeiras "passos"
+ * jogadas de r. Serve para o replay (ver a partida em qualquer ponto) e
+ * para carregar uma partida salva. O(passos).
+ * Saída: a partida (liberar com partida_libera), ou NULL se alguma jogada
+ * não puder ser aplicada (por exemplo, um arquivo salvo corrompido). */
+Partida *partida_reconstroi(int num_jogadores, unsigned int semente,
+                            const Replay *r, int passos);
 
 /* Texto curto para mostrar ao jogador quando uma ação é recusada. */
 const char *partida_mensagem(ResultadoAcao r);

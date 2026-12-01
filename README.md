@@ -54,6 +54,9 @@ make clean    # apaga os arquivos gerados
   - **fácil:** estima a soma com erros e às vezes se distrai;
   - **médio:** decide pelas cartas que conhece;
   - **difícil:** também tira pistas das ofertas dos outros jogadores.
+- **Salvar e continuar:** o jogo salva sozinho depois de cada jogada, no arquivo `cardmarkets_salvo.txt`. Se fechar no meio, ao abrir de novo aparece **Continuar partida salva**.
+- **Placar acumulado:** no fim da partida, **Próxima partida** joga de novo com a mesma mesa e soma os pontos e as vitórias de cada lugar.
+- **Replay:** no fim da partida, **Ver replay** mostra a partida inteira, jogada por jogada, com todas as cartas à mostra. A versão de terminal lista todas as jogadas.
 - Em 6.000 partidas simuladas com um bot de cada nível, os resultados por partida foram: difícil +6,2 pontos e 43% de vitórias; médio +3,8 e 33%; fácil −10,0 e 20%. Para repetir: `make campeonato`.
 - Na sua vez, você vê as cartas reveladas e as 2 que só você viu, o mercado de ofertas, seus contratos e as últimas jogadas.
 - A versão com janela também mostra a **soma esperada** das cartas, calculada com base nas cartas que você conhece, para ajudar a decidir o preço.
@@ -93,8 +96,12 @@ card-markets/
 | contrato | vetor de Contrato[10], ID = índice | negócios fechados e cálculo do resultado |
 | jogador | struct por jogador | pontuação, IDs dos contratos e limites de ações e contratos |
 | mercado | duas listas encadeadas ordenadas (tipo opaco) | ofertas de compra e de venda abertas |
-| partida | vetor de jogadores com índice circular (tipo opaco) | turnos, rodadas, fim de jogo, liquidação e classificação (Insertion Sort) |
+| partida | vetor de jogadores com índice circular (tipo opaco) | turnos, rodadas, fim de jogo, liquidação, classificação e reconstrução |
 | historico | fila circular em vetor[8] | últimas jogadas, mostradas nas duas interfaces |
+| replay | fila encadeada (início e fim) | todas as jogadas da partida, para replay e salvamento |
+| ordenacao | Insertion Sort estável | classificação por pontos (partida e sessão) |
+| sessao | vetores paralelos por jogador | lugares, pontos e vitórias acumulados |
+| salvamento | arquivo texto | grava semente + jogadas; para continuar, recria a partida reaplicando as jogadas |
 | bot | tabela de parâmetros por nível | jogadores controlados pelo computador (fácil, médio e difícil) |
 | main.c | — | interface em texto |
 | gui.c | — | interface com janela (raylib): mesma Partida, outra forma de mostrar |
@@ -105,4 +112,5 @@ card-markets/
 - [x] Fase 2 — partida completa jogável no terminal, com testes
 - [x] Versão com janela gráfica (raylib) e executável para Windows
 - [x] Jogadores controlados pelo computador (3 níveis), TAD Histórico e placar ordenado
+- [x] Replay, salvar e continuar, placar acumulado
 - [ ] Fase 3 — refinamentos e entrega final

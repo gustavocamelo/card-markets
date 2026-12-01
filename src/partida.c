@@ -1,6 +1,7 @@
 /* partida.c - implementação do TAD Partida */
 #include <stdlib.h>
 #include "partida.h"
+#include "ordenacao.h"
 
 struct partida {
     Baralho baralho;
@@ -12,6 +13,8 @@ struct partida {
     int vez;              /* ID do jogador da vez */
     int passes_seguidos;  /* quantos passaram em sequência nesta rodada */
     int encerrada;
+    unsigned int semente; /* recria o mesmo embaralhamento */
+    Replay *replay;       /* fila com todas as jogadas feitas */
 };
 
 /* ---------- funções auxiliares ---------- */
@@ -76,6 +79,20 @@ static void conclui_acao(Partida *p) {
     avanca_vez(p);
 }
 
+/* Registra uma jogada aceita na fila de replay. */
+static void registra(Partida *p, TipoJogada tipo, TipoOferta oferta, int preco,
+                     int id_oferta, int contraparte) {
+    Jogada j;
+    j.tipo = tipo;
+    j.jogador = p->vez;
+    j.rodada = partida_rodada(p);
+    j.oferta = oferta;
+    j.preco = preco;
+    j.id_oferta = id_oferta;
+    j.contraparte = contraparte;
+    replay_adiciona(p->replay, j);
+}
+
 /* Checagens comuns a toda ação (não ao passe). */
 static ResultadoAcao pode_agir(const Partida *p) {
     if (p->encerrada) {
@@ -101,10 +118,14 @@ Partida *partida_cria(int num_jogadores, unsigned int semente) {
         return NULL;
     }
     p->mercado = mercado_cria();
-    if (p->mercado == NULL) {
+    p->replay = replay_cria();
+    if (p->mercado == NULL || p->replay == NULL) {
+        mercado_libera(p->mercado);
+        replay_libera(p->replay);
         free(p);
         return NULL;
     }
+    p->semente = semente;
 
     srand(semente);
     baralho_cria(&p->baralho);
@@ -128,6 +149,7 @@ void partida_libera(Partida *p) {
         return;
     }
     mercado_libera(p->mercado);
+    replay_libera(p->replay);
     free(p);
 }
 
@@ -151,6 +173,7 @@ ResultadoAcao partida_ofertar(Partida *p, TipoOferta tipo, int preco) {
         return ERRO_MEMORIA;
     }
     jogador_abre_oferta(eu);
+    registra(p, JOGADA_OFERTA, tipo, preco, -1, -1);
     conclui_acao(p);
     return ACAO_OK;
 }
@@ -193,6 +216,7 @@ ResultadoAcao partida_aceitar(Partida *p, int id_oferta) {
     jogador_adiciona_contrato(dono, id_contrato);
     jogador_adiciona_contrato(eu, id_contrato);
 
+    registra(p, JOGADA_ACEITE, o.tipo, o.preco, id_oferta, o.jogador);
     conclui_acao(p);
     return ACAO_OK;
 }
@@ -212,6 +236,7 @@ ResultadoAcao partida_cancelar(Partida *p, int id_oferta) {
     }
     mercado_remove(p->mercado, id_oferta, NULL);
     jogador_fecha_oferta(&p->jogadores[p->vez]);
+    registra(p, JOGADA_CANCELA, o.tipo, o.preco, id_oferta, -1);
     conclui_acao(p);
     return ACAO_OK;
 }
@@ -220,6 +245,7 @@ ResultadoAcao partida_passar(Partida *p) {
     if (p->encerrada) {
         return ERRO_JOGO_ENCERRADO;
     }
+    registra(p, JOGADA_PASSE, OFERTA_COMPRA, 0, -1, -1);
     conta_passe(p);
     if (!p->encerrada) {
         avanca_vez(p);
@@ -266,26 +292,11 @@ int partida_vencedores(const Partida *p, int ids[MAX_JOGADORES]) {
 }
 
 int partida_classificacao(const Partida *p, int ordem[MAX_JOGADORES]) {
-    int i, j, atual;
-
-    /* começa na ordem dos IDs: 0, 1, 2, 3 */
-    for (i = 0; i < p->num_jogadores; i++) {
-        ordem[i] = i;
+    int pontos[MAX_JOGADORES], j;
+    for (j = 0; j < p->num_jogadores; j++) {
+        pontos[j] = p->jogadores[j].pontos;
     }
-
-    /* Insertion Sort, como na aula: pega o jogador da posição i e o empurra
-     * para a esquerda enquanto o vizinho tiver MENOS pontos que ele.
-     * O "<" estrito é o que torna a ordenação estável: com pontos iguais,
-     * ninguém passa na frente de quem já estava antes. */
-    for (i = 1; i < p->num_jogadores; i++) {
-        atual = ordem[i];
-        j = i - 1;
-        while (j >= 0 && p->jogadores[ordem[j]].pontos < p->jogadores[atual].pontos) {
-            ordem[j + 1] = ordem[j];   /* desloca o de menos pontos para a direita */
-            j--;
-        }
-        ordem[j + 1] = atual;          /* encaixa na posição certa */
-    }
+    ordena_por_pontos(pontos, NULL, p->num_jogadores, ordem);   /* Insertion Sort */
     return p->num_jogadores;
 }
 
@@ -299,6 +310,63 @@ int partida_posicao(const Partida *p, int id) {
     return posicao;
 }
 
+unsigned int partida_semente(const Partida *p) {
+    return p->semente;
+}
+
+const Replay *partida_replay(const Partida *p) {
+    return p->replay;
+}
+
+ResultadoAcao partida_aplica(Partida *p, const Jogada *j) {
+    if (p->encerrada) {
+        return ERRO_JOGO_ENCERRADO;
+    }
+    if (j->jogador != p->vez) {
+        return ERRO_JOGADA_INVALIDA;   /* a ordem das jogadas não bate */
+    }
+    switch (j->tipo) {
+        case JOGADA_OFERTA:  return partida_ofertar(p, j->oferta, j->preco);
+        case JOGADA_ACEITE:  return partida_aceitar(p, j->id_oferta);
+        case JOGADA_CANCELA: return partida_cancelar(p, j->id_oferta);
+        case JOGADA_PASSE:   return partida_passar(p);
+    }
+    return ERRO_JOGADA_INVALIDA;
+}
+
+Partida *partida_reconstroi(int num_jogadores, unsigned int semente,
+                            const Replay *r, int passos) {
+    Partida *p = partida_cria(num_jogadores, semente);
+    Jogada *jogadas;
+    int i, n;
+
+    if (p == NULL) {
+        return NULL;
+    }
+    if (passos > replay_total(r)) {
+        passos = replay_total(r);
+    }
+    if (passos <= 0) {
+        return p;
+    }
+    /* copia a fila para um vetor e reaplica as jogadas em ordem */
+    jogadas = malloc(passos * sizeof(Jogada));
+    if (jogadas == NULL) {
+        partida_libera(p);
+        return NULL;
+    }
+    n = replay_copia(r, jogadas, passos);
+    for (i = 0; i < n; i++) {
+        if (partida_aplica(p, &jogadas[i]) != ACAO_OK) {
+            free(jogadas);
+            partida_libera(p);
+            return NULL;   /* jogada impossível: dados corrompidos */
+        }
+    }
+    free(jogadas);
+    return p;
+}
+
 const char *partida_mensagem(ResultadoAcao r) {
     switch (r) {
         case ACAO_OK:                 return "Feito.";
@@ -310,6 +378,7 @@ const char *partida_mensagem(ResultadoAcao r) {
         case ERRO_PROPRIA_OFERTA:     return "Voce nao pode aceitar a sua propria oferta.";
         case ERRO_OFERTA_DE_OUTRO:    return "So e possivel cancelar ofertas suas.";
         case ERRO_MEMORIA:            return "Erro: memoria insuficiente.";
+        case ERRO_JOGADA_INVALIDA:    return "Jogada invalida para este ponto da partida.";
     }
     return "Erro desconhecido.";
 }
