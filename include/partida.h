@@ -48,8 +48,10 @@ typedef enum {
 /* Cria e prepara uma partida: embaralha, monta a mesa e distribui as cartas
  * vistas. A semente controla o sorteio (a mesma semente gera a mesma partida,
  * útil nos testes).
- * Saída: a partida, ou NULL se o número de jogadores for inválido ou faltar
- * memória. */
+ * Usa srand(semente): o sorteio depende só da semente, o que permite recriar
+ * a partida no replay e no salvamento.
+ * Saída: a partida, ou NULL se o número de jogadores for inválido, faltar
+ * memória ou não for possível montar a mesa. */
 Partida *partida_cria(int num_jogadores, unsigned int semente);
 
 /* Libera a partida e tudo o que ela alocou. */

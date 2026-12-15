@@ -229,10 +229,32 @@ static void testa_partida_completa(void) {
         assert(partida_posicao(p, 2) < partida_posicao(p, 1));
     }
 
-    /* Vencedor: o comprador a 40 sempre ganha mais que o comprador a 46 */
-    n = partida_vencedores(p, ids);
-    assert(n >= 1);
-    assert(partida_jogador(p, ids[0])->pontos >= partida_jogador(p, 2)->pontos);
+    /* Vencedores: são exatamente os jogadores com a maior pontuação.
+     * Calcula o máximo e quantos chegaram nele, sem usar partida_vencedores,
+     * e confere que a função devolve esses mesmos jogadores. */
+    {
+        int maximo = partida_jogador(p, 0)->pontos, com_maximo = 0, k;
+        for (j = 1; j < 4; j++) {
+            if (partida_jogador(p, j)->pontos > maximo) {
+                maximo = partida_jogador(p, j)->pontos;
+            }
+        }
+        for (j = 0; j < 4; j++) {
+            if (partida_jogador(p, j)->pontos == maximo) {
+                com_maximo++;
+            }
+        }
+        n = partida_vencedores(p, ids);
+        assert(n == com_maximo);
+        for (k = 0; k < n; k++) {
+            assert(ids[k] >= 0 && ids[k] < 4);
+            assert(partida_jogador(p, ids[k])->pontos == maximo);
+        }
+        /* J1 comprou a 46 e J2 a 40: J1 sempre faz menos que J2, nunca vence */
+        for (k = 0; k < n; k++) {
+            assert(ids[k] != 1);
+        }
+    }
     partida_libera(p);
 }
 

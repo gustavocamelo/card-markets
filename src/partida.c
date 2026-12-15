@@ -127,10 +127,15 @@ Partida *partida_cria(int num_jogadores, unsigned int semente) {
     }
     p->semente = semente;
 
+    /* A semente define o embaralhamento e as cartas vistas: com a mesma
+     * semente, a partida se repete (base do replay e do salvamento). */
     srand(semente);
     baralho_cria(&p->baralho);
     baralho_embaralha(&p->baralho);
-    mesa_cria(&p->mesa, &p->baralho);
+    if (!mesa_cria(&p->mesa, &p->baralho)) {
+        partida_libera(p);   /* baralho sem 8 cartas: não dá para montar a mesa */
+        return NULL;
+    }
     mesa_distribui_vistas(&p->mesa, num_jogadores);
 
     p->num_jogadores = num_jogadores;
